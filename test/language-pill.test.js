@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { handle } from '../src/index.js';
 import { LANG_LIST } from '../src/i18n.js';
+import { LANG_JS, product } from '../src/page.js';
 import { fakeD1 } from './fake-d1.js';
 import { fakeGithub } from './fixtures.js';
 
@@ -31,7 +32,11 @@ test('the picker is a real details/summary in the header, labelled Language, wit
   expect(picker(h)).toContain('<summary aria-label="Language">');
   expect(h.match(/class="lang"/g).length).toBe(1);
   expect(h).toMatch(/<nav>[\s\S]*<details class="lang">[\s\S]*<\/nav>/);
-  expect(picker(h)).not.toContain('chevron');
+  // Exactly one icon in the summary, and it is the globe: no caret or chevron glyph.
+  const summary = /<summary[\s\S]*?<\/summary>/.exec(picker(h))[0];
+  expect(summary.match(/<svg/g).length).toBe(1);
+  expect(summary).toContain('<circle');
+  expect(summary).not.toMatch(/chevron|polyline|caret/i);
 });
 
 test('the current language is marked with aria-current; the pill shows its short label', async () => {
@@ -78,8 +83,68 @@ test('the picker never redirects by browser language', async () => {
   expect(h).not.toContain('Accept-Language');
 });
 
-test('Escape and an outside click close the open picker', async () => {
+// LANG_JS is the page's own script. Run it against a tiny fake DOM and check what it does.
+const runLangJs = () => {
+  const listeners = {};
+  const details = [];
+  const fake = (open) => {
+    const inner = { focused: false, focus() { this.focused = true; } };
+    return { open, inner, contains: (n) => n === inner, querySelector: () => inner };
+  };
+  const doc = {
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
+    querySelectorAll: () => details.filter((d) => d.open),
+  };
+  // The page's script looks up `document` when an event fires, so the fake is installed around each dispatch.
+  const withDoc = (fn) => { const prev = globalThis.document; globalThis.document = doc; try { return fn(); } finally { globalThis.document = prev; } };
+  withDoc(() => new Function(LANG_JS)());
+  const fire = (type, ev) => withDoc(() => (listeners[type] || []).forEach((fn) => fn(ev)));
+  return { details, fake, fire };
+};
+
+test('a click outside closes the open picker, a click inside keeps it open', () => {
+  const { details, fake, fire } = runLangJs();
+  const d = fake(true);
+  details.push(d);
+  fire('click', { target: {} });
+  expect(d.open).toBe(false);
+
+  d.open = true;
+  fire('click', { target: d.inner });
+  expect(d.open).toBe(true);
+});
+
+test('Escape closes the open picker and returns focus to its summary; other keys do nothing', () => {
+  const { details, fake, fire } = runLangJs();
+  const d = fake(true);
+  details.push(d);
+  fire('keydown', { key: 'Enter' });
+  expect(d.open).toBe(true);
+  expect(d.inner.focused).toBe(false);
+
+  fire('keydown', { key: 'Escape' });
+  expect(d.open).toBe(false);
+  expect(d.inner.focused).toBe(true);
+});
+
+// The header must keep every item on the bar at 420, 720, 1100 and 1568 px. This is checked by its CSS rules, reasoned as follows:
+// the .w content box is viewport - 80px up to 1360px (max-width 1280px beyond); the logo, the pill and the sign-in control are flex:none,
+// so they always keep their width; .nav-links takes the rest and wraps its links inside itself, so nothing is clipped or pushed off the bar.
+test('the header keeps every item on the bar: the links wrap, nothing is clipped, the pill never wraps', async () => {
   const h = await page('/');
-  expect(h).toContain("details.lang[open]");
-  expect(h).toContain("e.key!=='Escape'");
+  const css = /<style>([\s\S]*?)<\/style>/.exec(h)[1];
+  const navLinks = /nav \.nav-links\{([^}]*)\}/.exec(css)[1];
+  expect(navLinks).toContain('flex-wrap:wrap');
+  expect(navLinks).toContain('min-width:0');
+  expect(navLinks).not.toContain('overflow');
+  expect(css).not.toMatch(/scrollbar-width:none[^}]*\}nav \.nav-links/);
+  expect(/nav \.l,nav \.lang,nav \.cta,nav \.me\{([^}]*)\}/.exec(css)[1]).toContain('flex:none');
+  expect(/\.lang>summary\{([^}]*)\}/.exec(css)[1]).toContain('white-space:nowrap');
+});
+
+test('a product page links English to its canonical /<owner>/<repo> address, not to /p/<slug>', () => {
+  const html = product({ slug: 'a-b', repo: 'a/b', name: 'b', tagline: 'x', language: 'Go', topics: '', license: 'MIT' }, null, 'https://ranker.flisk.si');
+  const r = rows(html);
+  expect(r.find((x) => x.lang === 'en').href).toBe('/a/b');
+  expect(r.find((x) => x.lang === 'fr').href).toBe('/fr/');
 });
