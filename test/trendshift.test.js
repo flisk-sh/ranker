@@ -29,8 +29,9 @@ function fake({ pages = {}, submit = () => 200 } = {}) {
   const calls = [];
   const fetchFn = async (url, init) => {
     calls.push(url);
-    if (url.startsWith('https://trendshift.io')) {
-      const body = pages[url.slice('https://trendshift.io'.length)];
+    const u = new URL(url);
+    if (u.hostname === 'trendshift.io') {
+      const body = pages[u.pathname];
       return body === undefined ? new Response('', { status: 404 }) : new Response(body);
     }
     return new Response(JSON.stringify({}), { status: submit(JSON.parse(init.body).url) });

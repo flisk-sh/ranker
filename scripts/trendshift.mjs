@@ -16,7 +16,7 @@ const ENTITIES = { '&amp;': '&', '&#x27;': "'", '&#39;': "'", '&quot;': '"', '&l
 export function parseRepos(html) {
   const seen = new Set(), out = [];
   for (const m of String(html).matchAll(/<a\b[^>]*?\bhref=["'](?:https?:\/\/(?:www\.)?trendshift\.io)?\/repositories\/\d+[^"']*["'][^>]*>([^]*?)<\/a>/gi)) {
-    const text = m[1].replace(/<[^>]*>/g, '').replace(/&(?:amp|quot|lt|gt|#x27|#39);/g, (e) => ENTITIES[e]).trim();
+    const text = m[1].replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/&(?:amp|quot|lt|gt|#x27|#39);/g, (e) => ENTITIES[e]).trim();
     const n = NAME.exec(text);
     if (!n) continue;
     const repo = `${n[1]}/${n[2]}`.replace(/\.git$/, '');
