@@ -17,6 +17,9 @@ const midnight = (day) => Date.parse(day + 'T00:00:00Z');
 class Budget extends Error {}
 // A repo GitHub will not read, for good: it is marked done with no days so it is not tried again every hour.
 class Permanent extends Error {}
+// GitHub refuses the token for this call (403 that is neither a rate limit nor a blocked repo). It is not the repo's fault, so nothing
+// is marked done: the run stops and fails, so someone sees it.
+class Refused extends Error {}
 
 // The star count at the end of each of the last `days` days (the start of the next day, UTC), newest first, stopping at the first
 // day with no stars: [{day, stars}]. Counts the stars that exist today, the same stars today's snapshot counts. A binary search over
@@ -78,14 +81,17 @@ export async function run({
     const r = await fetchFn(url, { headers: { ...UA, ...(token ? { authorization: `Bearer ${token}` } : {}) } }).catch(() => null);
     if (!r) throw new Error('GitHub did not answer');
     if ([404, 410, 422, 451].includes(r.status)) throw new Permanent(`GitHub answered ${r.status}`);
-    // Rate limited: stop and let the next run go on. Any other 403 (a blocked repo) is that repo's own, for good.
-    if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after')))) throw new Budget();
-    if (r.status === 403) throw new Permanent('GitHub answered 403');
+    const msg = r.status === 403 || r.status === 429 ? clean((await r.json().catch(() => null))?.message ?? '') : '';
+    // Rate limited: stop and let the next run go on.
+    if (r.status === 429 || (r.status === 403 && (r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after') || /rate limit|abuse|secondary/i.test(msg)))) throw new Budget();
+    // A repo GitHub blocks (DMCA, terms) is that repo's own, for good. Any other 403 is about the token, not the repo.
+    if (r.status === 403 && /blocked|dmca|legal|disabled|unavailable/i.test(msg)) throw new Permanent(`GitHub answered 403 (${msg})`);
+    if (r.status === 403) throw new Refused(msg || 'forbidden');
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     return r.json();
   };
   const rows = [], failed = [];
-  let stopped = '';
+  let stopped = '', refused = '';
   let total = 0;
   for (const { slug, repo } of repos) {
     total++;
@@ -96,6 +102,7 @@ export async function run({
       const h = await starHistory(repo, stars, get, { today });
       rows.push({ slug, days: h.map((x) => ({ ...x, forks })) });
     } catch (e) {
+      if (e instanceof Refused) { refused = e.message; stopped = 'GitHub refused the token'; break; }
       if (e instanceof Budget) { stopped = used >= budget ? 'call budget spent' : 'GitHub rate limit'; break; }
       if (e instanceof Permanent) { rows.push({ slug, days: [] }); log(`${clean(repo)}: ${clean(e.message)}, marked done without history`); } // 422 is GitHub's page limit on a very large repo
       else { failed.push(repo); log(`${clean(repo)}: ${clean(e.message)}, will retry`); }
@@ -109,6 +116,9 @@ export async function run({
   }
   // Counters of our own, not values from a response, so nothing a server sent reaches the log.
   log(`${total} repos to backfill, ${saved} saved, ${failed.length} will retry, ${used} GitHub calls${stopped ? `, stopped: ${stopped}` : ''}`);
+  if (refused) {
+    throw new Error(`GitHub answered 403 on the stargazer list (${refused}). The Actions token reads only its own repository's stargazers: set the STARGAZERS_TOKEN secret to a token that can read public repos.`);
+  }
   return { todo: total, saved, retry: failed.length, calls: used, stopped };
 }
 

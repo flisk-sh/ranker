@@ -26,5 +26,6 @@ jobs:
       - run: bun scripts/history.mjs
         if: ${{ !cancelled() }}
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          # The workflow token reads only this repository's stargazers (403 for any other repo): STARGAZERS_TOKEN is a token that can read public repos.
+          GITHUB_TOKEN: ${{ secrets.STARGAZERS_TOKEN || github.token }}
           INGEST_KEY: ${{ secrets.INGEST_KEY }}

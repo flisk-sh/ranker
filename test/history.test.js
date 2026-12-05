@@ -21,7 +21,7 @@ function github(repos, { status = {} } = {}) {
     calls.push(url);
     const u = new URL(url);
     const m = /^\/repos\/([^/]+\/[^/]+)(\/stargazers)?$/.exec(u.pathname);
-    if (status[m[1]]) return new Response('{}', status[m[1]]);
+    if (status[m[1]]) return new Response(JSON.stringify({ message: status[m[1]].message }), status[m[1]]);
     const list = repos[m[1]];
     if (!list) return new Response('{}', { status: 404 });
     if (!m[2]) return new Response(JSON.stringify({ stargazers_count: list.length, forks_count: 7 }));
@@ -137,7 +137,7 @@ test('run stops on a GitHub rate limit, and marks a missing or blocked repo done
   const r = ranker();
   r.add('a-gone', 'a/gone', { created: NOW });
   r.add('b-blocked', 'b/blocked', { created: NOW - 1 });
-  const gh = github({}, { status: { 'b/blocked': { status: 403 } } });
+  const gh = github({}, { status: { 'b/blocked': { status: 403, message: 'Repository access blocked' } } });
   const logs = [];
   const out = await run({ fetchFn: both(r, gh), base: 'https://ranker.flisk.si', key: 'k', now: NOW, log: (m) => logs.push(m) });
   expect(out.saved).toBe(2);
@@ -231,4 +231,28 @@ test('clean makes one safe log line: no newline, no colon (::command), no markup
   expect(clean('<img src=x>')).toBe('?img src?x?');
   expect(clean('ok/name-1.2_x, fine')).toBe('ok/name-1.2_x, fine');
   expect(clean('x'.repeat(500))).toHaveLength(160);
+});
+
+test('a 403 that is about the token stops the run and fails it, and marks nothing done (the Actions token cannot list other repos\' stargazers)', async () => {
+  const t0 = midnight(TODAY);
+  const r = ranker();
+  r.add('a-one', 'a/one', { created: NOW });
+  r.add('b-two', 'b/two', { created: NOW - 1 });
+  const refusing = async (url, init) => {
+    if (/stargazers/.test(url)) return new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), { status: 403 });
+    return github({ 'a/one': stars(300, t0 - 5 * DAY, t0), 'b/two': stars(300, t0 - 5 * DAY, t0) }).f(url, init);
+  };
+  const logs = [];
+  await expect(run({ fetchFn: both(r, { f: refusing }), base: 'https://ranker.flisk.si', key: 'k', now: NOW, log: (m) => logs.push(m) })).rejects.toThrow(/STARGAZERS_TOKEN/);
+  expect(r.env.DB.raw.query('SELECT COUNT(*) AS n FROM products WHERE history = 0').get().n).toBe(2); // nothing marked done
+  expect(logs.join('\n')).toContain('stopped: GitHub refused the token');
+});
+
+test('a 403 that says rate limit stops the run without failing it, even with no rate limit headers', async () => {
+  const r = ranker();
+  r.add('c-lim', 'c/lim');
+  const gh = github({}, { status: { 'c/lim': { status: 403, message: 'You have exceeded a secondary rate limit.' } } });
+  const out = await run({ fetchFn: both(r, gh), base: 'https://ranker.flisk.si', key: 'k', now: NOW, log() {} });
+  expect(out.stopped).toBe('GitHub rate limit');
+  expect(r.env.DB.raw.query('SELECT history FROM products').get().history).toBe(0);
 });
