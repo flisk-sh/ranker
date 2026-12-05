@@ -39,6 +39,11 @@ export async function fetchStamps(repo, { fetchFn = fetch, token, budget, days =
   return { stars, forks, stamps, complete, capped: !complete && !(stamps.length && Math.min(...stamps) < windowStart) };
 }
 
+// Anything that came from the network is logged as a number or as escaped JSON, so a crafted name or error message cannot
+// start a line of its own in the CI log (a line beginning with `::` is a workflow command there).
+const num = (n) => (Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : 0);
+const text = (s) => JSON.stringify(String(s ?? '').slice(0, 200));
+
 export async function backfillNew({ base = process.env.RANKER || 'https://ranker.flisk.si', key = process.env.INGEST_KEY, token = process.env.GH_TOKEN, fetchFn = fetch, log = console.log, now = Date.now(), days = 30,
   maxRepos = Number(process.env.HISTORY_MAX_REPOS || 8), maxPages = Number(process.env.HISTORY_MAX_PAGES || 40), pageBudget = Number(process.env.HISTORY_PAGE_BUDGET || 120), seconds = Number(process.env.HISTORY_SECONDS || 90),
   floor = 200, pauseMs = 250, sleep } = {}) {
@@ -47,7 +52,7 @@ export async function backfillNew({ base = process.env.RANKER || 'https://ranker
   try {
     const auth = { authorization: `Bearer ${key}` };
     const need = await fetchFn(`${base}/api/needs-history?limit=${maxRepos}`, { headers: auth }).catch(() => null);
-    if (!need?.ok) { log(`star history: needs-history answered ${need?.status ?? 'nothing'}`); return out; }
+    if (!need?.ok) { log(`star history: needs-history answered ${num(need?.status)}`); return out; }
     const { repos = [], spent } = await need.json().catch(() => ({}));
     if (spent) log('star history: the Worker spent its daily history budget');
     out.asked = repos.length;
@@ -57,16 +62,16 @@ export async function backfillNew({ base = process.env.RANKER || 'https://ranker
       const h = await fetchStamps(repo, { fetchFn, token, budget, days, maxPages, now, sleep });
       const history = h.stamps?.length ? historyRows({ stamps: h.stamps, stars: h.stars, forks: h.forks, complete: h.complete, today: dayOf(now), days }) : [];
       if (history.length) rows.push({ slug, stars: h.stars, forks: h.forks, history });
-      else { out[h.error && h.error !== 'budget' ? 'failed' : 'capped']++; log(`${repo}: no history written (${h.error || 'more stars today than ' + maxPages * 100 + ' pages reach'})`); }
+      else { out[h.error && h.error !== 'budget' ? 'failed' : 'capped']++; log(`star history: ${text(repo)} no history written, ${text(h.error || 'more stars today than the page cap reaches')}`); }
       if (budget.stop) break;
     }
     for (let i = 0; i < rows.length; i += 6) {
       const res = await fetchFn(`${base}/api/ingest`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ rows: rows.slice(i, i + 6) }) }).catch(() => null);
       if (res?.ok) out.written += rows.slice(i, i + 6).length;
-      else { out.failed += rows.slice(i, i + 6).length; log(`star history: ingest answered ${res?.status ?? 'nothing'}`); break; }
+      else { out.failed += rows.slice(i, i + 6).length; log(`star history: ingest answered ${num(res?.status)}`); break; }
     }
-    log(`star history: ${out.asked} repos asked, ${out.written} written, ${out.capped} not reached, ${out.failed} failed; ${budget.pages} of ${pageBudget} GitHub calls left`);
-  } catch (e) { log('star history: ' + (e?.message || e)); }
+    log(`star history: ${JSON.stringify({ asked: num(out.asked), written: num(out.written), notReached: num(out.capped), failed: num(out.failed), callsLeft: num(budget.pages), callBudget: num(pageBudget) })}`);
+  } catch (e) { log(`star history: failed ${text(e?.message || e)}`); }
   return out;
 }
 

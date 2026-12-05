@@ -273,3 +273,13 @@ test('without a token or key the script does nothing, and a Worker error never t
   const denied = await backfillNew({ base: 'http://x', key: 'k', token: 't', fetchFn: async () => new Response('', { status: 401 }), log() {}, now: NOW });
   expect(denied.asked).toBe(0);
 });
+
+test('what the network sends is logged as escaped JSON or a number, never as a line of its own', async () => {
+  const t = setup({ 'a/b': { stars: 5 } });
+  await t.post('/api/submit', { url: 'https://github.com/a/b' }, null);
+  const lines = [];
+  const evil = async () => Response.json({ errors: [{ message: 'x\n::set-output name=pwn::1' }] });
+  await run(t, evil, { log: (l) => lines.push(l) });
+  expect(lines.length).toBeGreaterThan(0);
+  for (const l of lines) { expect(l.startsWith('star history:')).toBe(true); expect(l).not.toContain('\n'); }
+});
