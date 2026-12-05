@@ -21,6 +21,7 @@ function github(repos, { status = {} } = {}) {
     calls.push(url);
     const u = new URL(url);
     const m = /^\/repos\/([^/]+\/[^/]+)(\/stargazers)?$/.exec(u.pathname);
+    if (m[1] === 'octocat/Hello-World' && !status[m[1]]) return new Response('{}'); // the canary repo exists
     if (status[m[1]]) return new Response(JSON.stringify({ message: status[m[1]].message }), status[m[1]]);
     const list = repos[m[1]];
     if (!list) return new Response('{}', { status: 404 });
@@ -255,4 +256,26 @@ test('a 403 that says rate limit stops the run without failing it, even with no 
   const out = await run({ fetchFn: both(r, gh), base: 'https://ranker.flisk.si', key: 'k', now: NOW, log() {} });
   expect(out.stopped).toBe('GitHub rate limit');
   expect(r.env.DB.raw.query('SELECT history FROM products').get().history).toBe(0);
+});
+
+test('a 404 on a repo is the repo\'s own when a repo that always exists answers; marked done without history', async () => {
+  const r = ranker();
+  r.add('a-gone', 'a/gone', { created: NOW });
+  const gh = github({});
+  const logs = [];
+  const out = await run({ fetchFn: both(r, gh), base: 'https://ranker.flisk.si', key: 'k', now: NOW, log: (m) => logs.push(m) });
+  expect(out.saved).toBe(1);
+  expect(r.env.DB.raw.query('SELECT COUNT(*) AS n FROM products WHERE history = 0').get().n).toBe(0);
+  expect(gh.calls.some((u) => u.endsWith('octocat/Hello-World'))).toBe(true);
+});
+
+test('a 404 on every repo, with a canary that is 404 too (a token that sees nothing), fails the run and marks nothing done', async () => {
+  const r = ranker();
+  r.add('a-one', 'a/one', { created: NOW });
+  r.add('b-two', 'b/two', { created: NOW - 1 });
+  const blind = async () => new Response('{"message":"Not Found"}', { status: 404 });
+  const logs = [];
+  await expect(run({ fetchFn: both(r, { f: blind, calls: [] }), base: 'https://ranker.flisk.si', key: 'k', now: NOW, log: (m) => logs.push(m) })).rejects.toThrow(/STARGAZERS_TOKEN/);
+  expect(r.env.DB.raw.query('SELECT COUNT(*) AS n FROM products WHERE history = 0').get().n).toBe(2);
+  expect(logs.join('\n')).toContain('stopped: GitHub refused the token');
 });

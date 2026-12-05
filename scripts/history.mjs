@@ -8,6 +8,8 @@ const PAGE = 100;
 const DAY = 864e5;
 const UA = { 'user-agent': 'flisk-ranker-history', accept: 'application/vnd.github.star+json' };
 
+// A public repo that always exists, to tell a token that sees nothing from a repo that is gone.
+const CANARY = 'https://api.github.com/repos/octocat/Hello-World';
 const SAFE_REPO = /^[A-Za-z0-9][\w.-]{0,38}\/[\w.-]{1,100}$/;
 // One line, no control characters, and no colon: a log line that starts with :: is a workflow command in GitHub Actions logs.
 export const clean = (x) => String(x).replace(/[^\w./ ,-]/g, '?').slice(0, 160);
@@ -96,7 +98,12 @@ export async function run({
   for (const { slug, repo } of repos) {
     total++;
     try {
-      const info = await get(`https://api.github.com/repos/${repo}`);
+      const info = await get(`https://api.github.com/repos/${repo}`).catch(async (e) => {
+        // A 404 on a repo can be the repo (deleted, moved) or the token (one that cannot see public repos answers 404 too). Ask for a repo
+        // that always exists: if that is refused, the token is the problem, so nothing is marked done.
+        if (e instanceof Permanent && /404/.test(e.message)) await get(CANARY).catch((c) => { throw c instanceof Permanent ? new Refused('the token cannot read a public repository') : c; });
+        throw e;
+      });
       const stars = Math.trunc(Number(info.stargazers_count)) || 0, forks = Math.trunc(Number(info.forks_count)) || 0;
       if (stars === 0) throw new Permanent('no stars');
       const h = await starHistory(repo, stars, get, { today });
@@ -117,7 +124,7 @@ export async function run({
   // Counters of our own, not values from a response, so nothing a server sent reaches the log.
   log(`${total} repos to backfill, ${saved} saved, ${failed.length} will retry, ${used} GitHub calls${stopped ? `, stopped: ${stopped}` : ''}`);
   if (refused) {
-    throw new Error(`GitHub answered 403 on the stargazer list (${refused}). The Actions token reads only its own repository's stargazers: set the STARGAZERS_TOKEN secret to a token that can read public repos.`);
+    throw new Error(`GitHub refused the token (${refused}). The Actions token reads only its own repository's stargazers, and a token that cannot see public repos is no use either: set the STARGAZERS_TOKEN secret to a token that can read public repos.`);
   }
   return { todo: total, saved, retry: failed.length, calls: used, stopped };
 }
