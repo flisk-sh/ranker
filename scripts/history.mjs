@@ -8,6 +8,9 @@ const PAGE = 100;
 const DAY = 864e5;
 const UA = { 'user-agent': 'flisk-ranker-history', accept: 'application/vnd.github.star+json' };
 
+const SAFE_REPO = /^[A-Za-z0-9][\w.-]{0,38}\/[\w.-]{1,100}$/;
+// One line, no control characters, and no colon: a log line that starts with :: is a workflow command in GitHub Actions logs.
+export const clean = (x) => String(x).replace(/[^\w./ ,-]/g, '?').slice(0, 160);
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const midnight = (day) => Date.parse(day + 'T00:00:00Z');
 
@@ -64,7 +67,9 @@ export async function run({
   const mine = { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
   const todo = await fetchFn(`${base}/api/history-todo?limit=${maxRepos}`, { headers: mine });
   if (!todo.ok) throw new Error(`history-todo answered ${todo.status}`);
-  const repos = await todo.json();
+  // Only well-formed names go on: they are put into URLs and logs.
+  const list = await todo.json();
+  const repos = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.slug === 'string' && SAFE_REPO.test(x.repo));
   const today = dayOf(now);
   let used = 0;
   const get = async (url) => {
@@ -81,27 +86,30 @@ export async function run({
   };
   const rows = [], failed = [];
   let stopped = '';
+  let total = 0;
   for (const { slug, repo } of repos) {
+    total++;
     try {
       const info = await get(`https://api.github.com/repos/${repo}`);
-      const stars = info.stargazers_count | 0, forks = info.forks_count | 0;
+      const stars = Math.trunc(Number(info.stargazers_count)) || 0, forks = Math.trunc(Number(info.forks_count)) || 0;
       if (stars === 0) throw new Permanent('no stars');
       const h = await starHistory(repo, stars, get, { today });
       rows.push({ slug, days: h.map((x) => ({ ...x, forks })) });
     } catch (e) {
       if (e instanceof Budget) { stopped = used >= budget ? 'call budget spent' : 'GitHub rate limit'; break; }
-      if (e instanceof Permanent) { rows.push({ slug, days: [] }); log(`${repo}: ${e.message}, marked done without history`); } // 422 is GitHub's page limit on a very large repo
-      else { failed.push(repo); log(`${repo}: ${e.message}, will retry`); }
+      if (e instanceof Permanent) { rows.push({ slug, days: [] }); log(`${clean(repo)}: ${clean(e.message)}, marked done without history`); } // 422 is GitHub's page limit on a very large repo
+      else { failed.push(repo); log(`${clean(repo)}: ${clean(e.message)}, will retry`); }
     }
   }
   let saved = 0;
   for (let i = 0; i < rows.length; i += 10) {
     const res = await fetchFn(`${base}/api/ingest-history`, { method: 'POST', headers: mine, body: JSON.stringify({ rows: rows.slice(i, i + 10) }) });
     if (!res.ok) throw new Error(`ingest-history answered ${res.status}: ${(await res.text()).slice(0, 120)}`);
-    saved += (await res.json()).saved;
+    saved += Math.trunc(Number((await res.json()).saved)) || 0;
   }
-  log(`${repos.length} repos to backfill, ${saved} saved, ${failed.length} will retry, ${used} GitHub calls${stopped ? `, stopped: ${stopped}` : ''}`);
-  return { todo: repos.length, saved, retry: failed.length, calls: used, stopped };
+  // Counters of our own, not values from a response, so nothing a server sent reaches the log.
+  log(`${total} repos to backfill, ${saved} saved, ${failed.length} will retry, ${used} GitHub calls${stopped ? `, stopped: ${stopped}` : ''}`);
+  return { todo: total, saved, retry: failed.length, calls: used, stopped };
 }
 
 if (import.meta.main) await run();

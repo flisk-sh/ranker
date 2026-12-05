@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { DAYS, run, starHistory } from '../scripts/history.mjs';
+import { DAYS, clean, run, starHistory } from '../scripts/history.mjs';
 import { handle } from '../src/index.js';
 import { fakeD1 } from './fake-d1.js';
 import { fakeGithub } from './fixtures.js';
@@ -210,4 +210,25 @@ test('a new product submitted through the API is open for backfill, a website-on
   const call = (path, init) => handle(new Request('https://ranker.flisk.si' + path, init), env, deps);
   await call('/api/submit', { method: 'POST', body: JSON.stringify({ url: 'https://github.com/a/run' }) });
   expect((await call('/api/history-todo', { headers: { authorization: 'Bearer k' } }).then((x) => x.json())).map((x) => x.slug)).toEqual(['a-run']);
+});
+
+test('run ignores a repo name from the server that is not owner/name, so nothing odd reaches a URL or the log', async () => {
+  const gh = github({});
+  const bad = [{ slug: 'x', repo: 'a/b\nFAKE LOG LINE' }, { slug: 'y', repo: '../../etc/passwd' }, { slug: 'z', repo: 5 }, null];
+  const fetchFn = async (url, init) => (String(url).includes('/api/history-todo') ? new Response(JSON.stringify(bad)) : gh.f(url, init));
+  const logs = [];
+  const out = await run({ fetchFn, base: 'https://ranker.flisk.si', key: 'k', now: NOW, log: (m) => logs.push(m) });
+  expect(out).toMatchObject({ todo: 0, calls: 0 });
+  expect(gh.calls).toHaveLength(0);
+  expect(logs.join('\n')).not.toContain('FAKE LOG LINE');
+  const notList = async (url, init) => (String(url).includes('/api/history-todo') ? new Response('{"x":1}') : gh.f(url, init));
+  expect(await run({ fetchFn: notList, base: 'https://ranker.flisk.si', key: 'k', now: NOW, log() {} })).toMatchObject({ todo: 0 });
+});
+
+test('clean makes one safe log line: no newline, no colon (::command), no markup, bounded', () => {
+  expect(clean('::set-output name=x::y')).toBe('??set-output name?x??y');
+  expect(clean('a/b\n::error::boom')).toBe('a/b???error??boom');
+  expect(clean('<img src=x>')).toBe('?img src?x?');
+  expect(clean('ok/name-1.2_x, fine')).toBe('ok/name-1.2_x, fine');
+  expect(clean('x'.repeat(500))).toHaveLength(160);
 });
