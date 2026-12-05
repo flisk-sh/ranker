@@ -34,3 +34,11 @@ export const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '')
 // Curated link lists ("awesome-…") are not products; the home page leaves them out unless asked.
 export const isAwesome = (p) => /(^|[\/-])awesome(-|$)/i.test(`${p.repo || ''} ${p.slug || ''}`) || /(^|,)(awesome|awesome-list|awesome-lists|awesomelist)(,|$)/i.test(p.topics || '');
 export function withoutAwesome(rows) { return rows.filter((r) => !isAwesome(r)).map((r, i) => ({ ...r, rank: i + 1 })); }
+
+// A skill is a repo that teaches an agent a job: "anthropics/skills", "addyosmani/agent-skills",
+// "kajisho5/ffmpeg-skill". Detected the same way as isAwesome - from the repo name and the GitHub
+// topics only, never the tagline, so "skilled engineers" in a description is not a skill.
+const SKILL_TOPICS = new Set(['skills', 'skill', 'agent-skills', 'claude-skills', 'claude-code-skills', 'ai-skills', 'antigravity-skills']);
+const SKILL_REPO = /(^|[\s\/_-])skills?([\s\/_-]|$)/i;
+export const isSkill = (p) => SKILL_REPO.test(`${p.repo || ''} ${p.slug || ''}`) || String(p.topics || '').split(',').some((t) => SKILL_TOPICS.has(t.trim().toLowerCase()));
+export function skillsOnly(rows) { return rows.filter(isSkill).map((r, i) => ({ ...r, rank: i + 1 })); }

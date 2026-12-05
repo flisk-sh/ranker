@@ -1,6 +1,6 @@
 // Flisk Ranker Worker: routes plus the hourly snapshot job.
 import { parseRepo, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts } from './github.js';
-import { trending, withoutAwesome, PERIODS, dayOf } from './score.js';
+import { trending, withoutAwesome, isSkill, PERIODS, dayOf } from './score.js';
 import { badgeSvg } from './badge.js';
 import * as page from './page.js';
 import { authRoute, userOf } from './auth.js';
@@ -11,24 +11,44 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const svg = (s) => new Response(s, { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 
 // The catalog only changes hourly (snapshot job) or on a submit, so keep one copy per isolate for a minute.
-// Without this every page view re-read four whole tables and used 3M of the 5M free D1 rows a day.
+// Free-plan budget: one catalog build reads ~120k snapshot rows (1,300 products x 3 months of daily
+// points). At 5M rows/day that allows ~40 builds, so the TTL is 45 minutes: 32 builds a day, about
+// 3.8M rows, and every page view in between costs 0 D1 reads. Two layers - the isolate memo and the
+// colo's Cache API - so a cold isolate does not go back to D1 either. A submit deletes both.
+// Facts are never part of this catalog read: a page asks only for the slugs it shows.
 const memo = new WeakMap();
-const TTL = 60000;
-export const dropLoadCache = (env) => memo.delete(env.DB);
+const TTL = 2700000;
+const catalogKey = (today) => new Request(`https://ranker.flisk.si/__catalog/${today}`);
+export const dropLoadCache = (env) => {
+  memo.delete(env.DB);
+  try { if (typeof caches !== 'undefined' && caches.default) caches.default.delete(catalogKey(dayOf())).catch(() => {}); } catch { /* no Cache API (tests, local bun) */ }
+};
 async function load(env, today) {
   const hit = memo.get(env.DB);
   if (hit && hit.today === today && Date.now() - hit.t < TTL) return hit.v;
-  const v = await loadFresh(env, today);
+  let v = null;
+  const cache = (() => { try { return typeof caches !== 'undefined' ? caches.default : null; } catch { return null; } })();
+  if (cache) v = await cache.match(catalogKey(today)).then((r) => (r ? r.json() : null)).catch(() => null);
+  if (!v) {
+    v = await loadFresh(env, today);
+    if (cache) { try { cache.put(catalogKey(today), new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${TTL / 1000}` } })).catch(() => {}); } catch { /* ignore */ } }
+  }
   memo.set(env.DB, { t: Date.now(), today, v });
   return v;
 }
 async function loadFresh(env, today) {
-  const products = (await env.DB.prepare('SELECT * FROM products').all()).results || [];
+  const products = (await env.DB.prepare('SELECT slug, repo, name, tagline, homepage, license, language, topics, verified, created FROM products').all()).results || [];
   const from = new Date(Date.parse(today + 'T00:00:00Z') - 400 * 864e5).toISOString().slice(0, 10);
   const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE day >= ?').bind(from).all()).results || [];
   const mentions = (await env.DB.prepare('SELECT m.url, m.slug, m.source, m.text, m.author, m.at FROM mentions m WHERE m.at > ? ORDER BY m.at DESC LIMIT 300').bind(Date.now() - 30 * 864e5).all()).results || [];
-  const facts = Object.fromEntries(((await env.DB.prepare('SELECT slug, json FROM facts').all()).results || []).map((r) => { try { return [r.slug, JSON.parse(r.json)]; } catch { return [r.slug, null]; } }));
-  return { products, snaps, mentions, facts };
+  return { products, snaps, mentions };
+}
+// Facts row for the few slugs a page actually shows (one product, up to four in a compare).
+async function factsFor(env, slugs) {
+  const want = [...new Set(slugs.filter(Boolean))].slice(0, 4);
+  if (!want.length) return {};
+  const rows = (await env.DB.prepare(`SELECT slug, json FROM facts WHERE slug IN (${want.map(() => '?').join(',')})`).bind(...want).all()).results || [];
+  return Object.fromEntries(rows.map((r) => { try { return [r.slug, JSON.parse(r.json)]; } catch { return [r.slug, null]; } }));
 }
 const ranked = (d, period, today) => trending(d.products, d.snaps, period, today);
 
@@ -132,14 +152,14 @@ export async function handle(req, env, deps = {}) {
   if (path === '/api/search') {
     const sp = u.searchParams, qs = (sp.get('q') || '').trim().toLowerCase().slice(0, 60);
     const lang = sp.get('lang') || '', min = Number(sp.get('min')) || 0, cat = sp.get('cat') || '';
-    const ver = sp.get('v') === '1', rising = sp.get('g') === '1';
-    if (qs.length < 2 && !lang && !min && !cat && !ver && !rising) return json({ n: 0, total: 0, html: '' });
+    const ver = sp.get('v') === '1', rising = sp.get('g') === '1', skills = sp.get('k') === '1';
+    if (qs.length < 2 && !lang && !min && !cat && !ver && !rising && !skills) return json({ n: 0, total: 0, html: '' });
     const d = await load(env, today);
     const all = withoutAwesome(ranked(d, period, today));
     // The page only renders the top 100 rows; filters and search look at the whole catalog here.
     const hit = all.filter((r) => (qs.length < 2 || [r.name, r.repo, r.tagline, r.slug].some((x) => String(x || '').toLowerCase().includes(qs)))
       && (!lang || r.language === lang) && (!min || r.stars >= min) && (!ver || r.verified) && (!rising || r.gain > 0)
-      && (!cat || String(r.topics || '').split(',').includes(cat)));
+      && (!cat || String(r.topics || '').split(',').includes(cat)) && (!skills || isSkill(r)));
     return json({ n: hit.length, total: all.length, html: hit.slice(0, 30).map((r) => page.rowHtml(r, d.snaps, d.mentions, period)).join('') });
   }
   const hm = /^\/api\/hourly\/([\w-]+)$/.exec(path);
@@ -191,13 +211,13 @@ export async function handle(req, env, deps = {}) {
     const d = await load(env, today);
     const p = d.products.find((x) => x.slug === m[1]);
     if (!p) return html(page.shell('Not found', '<h1>Not listed.</h1><p class="sub"><a href="/submit" style="text-decoration:underline">Submit it</a>.</p>'), 404);
-    return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, d.snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), d.facts[p.slug]));
+    return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, d.snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), (await factsFor(env, [p.slug]))[p.slug]));
   }
 
   if (path === '/compare') {
     const d = await load(env, today), all = ranked(d, 'daily', today);
     const want = (u.searchParams.get('p') || '').split(',').filter(Boolean).slice(0, 4);
-    return html(page.compare(want.map((s) => all.find((r) => r.slug === s)).filter(Boolean), d.snaps, all, d.facts, d.mentions));
+    return html(page.compare(want.map((s) => all.find((r) => r.slug === s)).filter(Boolean), d.snaps, all, await factsFor(env, want), d.mentions));
   }
   if (path === '/api/mentions') {
     const n = Math.min(60, Math.max(1, Number(u.searchParams.get('limit')) || 10));

@@ -34,6 +34,16 @@ test('submit imports the repo, lists it and serves its badge', async () => {
   expect(await (await t.call('/badge/acme-run.svg?size=small')).text()).toContain('height="20"');
 });
 
+test('the momentum chart carries every day and its range buttons', async () => {
+  const t = setup({ 'acme/run': { stars: 120 } });
+  await t.post('/api/submit', { url: 'https://github.com/acme/run' });
+  t.env.DB.raw.run('INSERT INTO snapshots VALUES (?,?,?,0)', ['acme-run', '2026-11-15', 110]);
+  const html = await (await t.call('/p/acme-run')).text();
+  expect(html).toContain('data-mom="[[&quot;2026-11-15&quot;,110],[&quot;2026-11-16&quot;,120]]"');
+  expect(html).toContain('pointermove');
+  expect(html).toContain('data-r="30"');
+});
+
 test('submitting twice does not count twice', async () => {
   const t = setup({ 'acme/run': { stars: 1 } });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
@@ -52,7 +62,7 @@ test('bad link, missing repo and the daily cap', async () => {
 test('unknown slug gets a Not listed badge, sample works', async () => {
   const t = setup({});
   expect(await (await t.call('/badge/ghost.svg')).text()).toContain('Not listed yet');
-  expect(await (await t.call('/badge/sample.svg')).text()).toContain('#1 Trending');
+  expect(await (await t.call('/badge/sample.svg')).text()).toContain('#42 Trending');
 });
 
 test('verify finds the badge in the README', async () => {
@@ -229,12 +239,16 @@ test('page views share one catalog read for a minute, and a submit refreshes it'
 });
 
 test('search filters cover the whole catalog, not only the rendered rows', async () => {
-  const t = setup({ 'acme/run': { stars: 4200, language: 'Blade' }, 'acme/two': { stars: 5, language: 'Go' } });
+  const t = setup({ 'acme/run': { stars: 4200, language: 'Blade' }, 'acme/two': { stars: 5, language: 'Go' }, 'acme/agent-skills': { stars: 7 } });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
   await t.post('/api/submit', { url: 'https://github.com/acme/two' });
+  await t.post('/api/submit', { url: 'https://github.com/acme/agent-skills' });
   const r = await (await t.call('/api/search?lang=Blade')).json();
   expect(r.n).toBe(1);
   expect(r.html).toContain('acme-run');
   expect((await (await t.call('/api/search?min=1000')).json()).n).toBe(1);
   expect((await (await t.call('/api/search')).json()).n).toBe(0);
+  const sk = await (await t.call('/api/search?k=1')).json();
+  expect(sk.n).toBe(1);
+  expect(sk.html).toContain('acme-agent-skills');
 });
