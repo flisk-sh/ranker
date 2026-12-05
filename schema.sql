@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS products (
 );
 -- refreshMentions takes the products searched longest ago straight from this index.
 CREATE INDEX IF NOT EXISTS products_mentioned ON products (mentioned);
+-- /api/needs-history finds the products listed in the last days from this index, not by reading every product.
+CREATE INDEX IF NOT EXISTS products_created ON products (created);
 CREATE TABLE IF NOT EXISTS snapshots (
   slug TEXT NOT NULL,
   day TEXT NOT NULL,

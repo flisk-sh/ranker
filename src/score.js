@@ -1,7 +1,7 @@
 // The rank: stars gained over a period, counted the same way for every product. Pure, no I/O.
 export const PERIODS = { daily: 1, weekly: 7, monthly: 30, yearly: 365 };
 
-const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+export const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 export const dayOf = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 
 // products: [{ slug, ... }]; snaps: [{ slug, day, stars, forks }]; returns products with

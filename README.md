@@ -25,6 +25,17 @@ Options: `?period=daily|weekly|monthly|yearly` (case-insensitive, default: `dail
 
 Each product shows its GitHub owner's avatar (letter tile if it fails to load). The `seed-trendshift` workflow runs hourly and submits every repo listed on trendshift.io (`bun scripts/trendshift.mjs`); repos already listed are skipped. It also runs `scripts/languages.mjs`, which adds the top repos in unusual languages (Starlark, Lobster, Zig, Gleam, ...) plus `aaif-goose/goose`, one slice of the language list per hour.
 
+## Star history for new listings
+
+A repo is often listed after it has already gained stars (trendshift shows it today, Ranker finds it an hour later), and with one snapshot it would rank by the stars gained after discovery only. So `scripts/star-history.mjs` runs in CI, right after the seeders (`seed-trendshift`) and right before the hourly snapshot (`snapshot`), for every repo listed in the last 3 days that has no snapshot older than yesterday (`GET /api/needs-history`, key required). It reads GitHub's stargazer timestamps through the GraphQL API (works for repos we do not own), turns them into the star count at the end of each past day (30 days at most) and posts them to `POST /api/ingest` as `history` on a row. Days that already have a snapshot are never rewritten; the one exception is yesterday's row of a product with nothing older, which is only the baseline `/api/ingest` wrote from the first snapshot. When a repo has gained more stars today than the page cap reaches, nothing is written (no guesses) and the next hour tries again until it is 3 days old.
+
+### Limits it stays inside
+
+- **GitHub API:** official GraphQL API only, one request at a time with a 250 ms pause, 1 point per call. At most 120 calls and 8 repos per run (`HISTORY_PAGE_BUDGET`, `HISTORY_MAX_REPOS`), 40 pages (4,000 stars) per repo (`HISTORY_MAX_PAGES`), so two runs an hour use at most 240 of the Actions token's 1,000 points an hour, and the run stops when GitHub reports fewer than 200 left or answers 403/429.
+- **CI minutes:** no new workflow or schedule, one step in each of the two hourly workflows, a 90 second wall-clock limit (`HISTORY_SECONDS`) and `timeout-minutes: 4`. This repo is public, so GitHub-hosted runners are free; if it ever goes private, the step adds at most 90 seconds to each of the 48 hourly runs a day, and only one request to the Worker when no new repo needs history.
+- **Cloudflare Workers Free:** the Worker makes no outside calls for this (50 a run). A request carries history for 6 repos and 35 days each, written in D1 batches of 90. The Worker also keeps its own budget of 2,000 history rows a day (`HISTORY_ROWS_PER_DAY`, about 6k of the 100k free D1 writes); `needs-history` answers `spent` once it is used up. `needs-history` reads by the `products_created` index (run `migrations/2026-12-05-history-index.sql` once), and the catalog rebuild reads the older rows of only the products whose history arrived since the last build.
+- **Terms:** GitHub's API terms ask for authenticated, rate-limit-respecting use and no excessive bulk automation, which is what the budgets above are for. The script never scrapes github.com and sends a descriptive `user-agent`. It does not change how trendshift.io is read.
+
 ## Develop
 
 ```bash
@@ -44,6 +55,8 @@ Set `GITHUB_TOKEN` as a secret for a higher GitHub rate limit.
 `/`, `/p/:slug`, `/submit`, `/badges`, `POST /api/submit`, `POST /api/verify/:slug`, `/api/trending?period=daily|weekly|monthly|yearly`, `/badge/:slug.svg`, `/health`, `/llms.txt`, `/api/repos` (every tracked repo as `{slug, repo}`, open to any origin so Cilytics can suggest repos to scan).
 
 `/?skills=1` narrows the home list to skill repos: a repo whose name has a `skill`/`skills` word (`anthropics/skills`, `addyosmani/agent-skills`) or whose GitHub topics include `skills`, `agent-skills`, `claude-skills`, `claude-code-skills`, `ai-skills` or `antigravity-skills`. `/api/search` honours the same filter as `k=1`.
+
+`GET /api/needs-history?limit=<1-20, default 8>` (`Authorization: Bearer <INGEST_KEY>`) answers `{"repos":[{slug,repo}],"day"}`, the repos listed in the last 3 days that still need star history, or `{"repos":[],"spent":true}` once the day's history budget is used. `POST /api/ingest` rows may carry `history: [{day,stars,forks}]` (past days only, 35 at most, 6 rows a request).
 
 `GET /api/v1/stars?repo=<GitHub repo URL>` answers `{"stars": <whole number>}`, the latest snapshot of a tracked GitHub repo, `404 {"error"}` when Ranker does not track it (website-only products never match), and `400 {"error"}` when `repo` is not a GitHub repo URL. Open to any origin, cached five minutes; Voto reads it once per launch day.
 

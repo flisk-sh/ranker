@@ -1,6 +1,7 @@
 // Flisk Ranker Worker: routes plus the hourly snapshot job.
 import { parseRepo, repoFromPath, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
 import { trending, earned, withoutAwesome, isSkill, PERIODS, dayOf } from './score.js';
+import { cleanHistory } from './history.js';
 import { lookup, lookupRow } from './lookup.js';
 import { badgeSvg } from './badge.js';
 import * as page from './page.js';
@@ -69,7 +70,7 @@ export async function stored(env, today, now = Date.now()) {
   const age = s ? now - s.at : Infinity;
   if (s && s.day === today && age < BUILD_TTL && !(s.dirty && age >= DIRTY_AGE)) return s.c.v;
   if (s && !(await env.DB.prepare('UPDATE catalog SET at = ? WHERE part = 0 AND at = ?').bind(now, s.at).run()).meta?.changes) return s.c.v;
-  const c = await build(env, today, s?.c);
+  const c = await build(env, today, s?.c, s?.at);
   const text = JSON.stringify(c), parts = [];
   for (let i = 0; i < text.length; i += PART) parts.push(text.slice(i, i + PART));
   const put = env.DB.prepare('INSERT INTO catalog (part, day, at, dirty, data) VALUES (?,?,?,0,?)');
@@ -79,12 +80,31 @@ export async function stored(env, today, now = Date.now()) {
 // Snapshots of past days do not change, so a rebuild keeps the last build's copy and reads only the last three days again
 // (today's rows change every hour, and the ingest writes a new product's baseline for yesterday).
 // Once a week, or with no usable copy, all 400 days are read, which also picks up backfills.
-async function build(env, today, prev) {
+async function build(env, today, prev, prevAt = 0) {
   const ago = (n) => dayOf(Date.parse(today + 'T00:00:00Z') - n * 864e5);
   const from = ago(400), keep = !!prev?.v && prev.base > ago(7), since = keep ? ago(2) : from;
   const v = await loadFresh(env, today, since);
-  if (keep) v.snaps = [...prev.v.snaps.filter((x) => x.day >= from && x.day < since), ...v.snaps];
+  if (keep) {
+    // A product whose star history was ingested after the last build (see HISTORY below) gets its older days read again;
+    // that costs the few rows of those products, not a full rebuild.
+    const fresh = new Set(await historyTouched(env, prevAt));
+    const older = fresh.size ? await olderSnaps(env, [...fresh], from, since) : [];
+    v.snaps = [...prev.v.snaps.filter((x) => x.day >= from && x.day < since && !fresh.has(x.slug)), ...older, ...v.snaps];
+  }
   return { base: keep ? prev.base : today, v };
+}
+// HISTORY: /api/ingest leaves a days row 'h:<13-digit ms>:<slug>' for each product it wrote history for. Read by key range, so only newer ones cost rows.
+const HKEY = (ms) => 'h:' + String(Math.max(0, Math.floor(ms))).padStart(13, '0');
+async function historyTouched(env, since) {
+  try { return ((await env.DB.prepare("SELECT day FROM days WHERE day > ? AND day < 'h;' LIMIT 200").bind(HKEY(since) + ':').all()).results || []).map((r) => r.day.slice(16)); } catch { return []; }
+}
+async function olderSnaps(env, slugs, from, until) {
+  const out = [];
+  for (let i = 0; i < slugs.length; i += 90) {
+    const part = slugs.slice(i, i + 90);
+    out.push(...((await env.DB.prepare(`SELECT slug, day, stars, forks FROM snapshots WHERE slug IN (${part.map(() => '?').join(',')}) AND day >= ? AND day < ?`).bind(...part, from, until).all()).results || []));
+  }
+  return out;
 }
 async function loadFresh(env, today, since = dayOf(Date.parse(today + 'T00:00:00Z') - 400 * 864e5)) {
   const products = (await env.DB.prepare('SELECT * FROM products').all()).results || [];
@@ -153,6 +173,35 @@ async function submitProduct(req, env, deps) {
   ]);
   await dropLoadCache(env);
   return json(await summary(env, slug));
+}
+
+// ---- HISTORY: daily snapshots for days before a product was listed ----
+const HISTORY_SLUGS = 6;
+const historyLeft = (env, used) => Math.max(0, Number(env.HISTORY_ROWS_PER_DAY ?? 2000) - used);
+const historyUsed = async (env, today) => (await env.DB.prepare('SELECT n FROM days WHERE day = ?').bind('hist-' + today).first())?.n || 0;
+// Writes the `history` of up to HISTORY_SLUGS rows. Days that already have a snapshot are never rewritten, with one exception:
+// a product's own row for yesterday is replaced when it has no older row, because that row is the baseline /api/ingest wrote
+// from the first snapshot (see below), not a measurement. Returns { asked, days, skipped } for the response.
+async function ingestHistory(env, rows, today, yday, now) {
+  const want = rows.filter((r) => Array.isArray(r.history) && r.history.length).slice(0, HISTORY_SLUGS);
+  const out = { asked: want.length, days: 0, skipped: 0 };
+  if (!want.length) return out;
+  let left = historyLeft(env, await historyUsed(env, today));
+  const heal = env.DB.prepare('INSERT OR REPLACE INTO snapshots (slug, day, stars, forks) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM snapshots WHERE slug = ?1 AND day = ?2) OR NOT EXISTS (SELECT 1 FROM snapshots WHERE slug = ?1 AND day < ?2)');
+  const add = env.DB.prepare('INSERT OR IGNORE INTO snapshots (slug, day, stars, forks) VALUES (?,?,?,?)');
+  const mark = env.DB.prepare('INSERT OR REPLACE INTO days (day, n) VALUES (?, 1)');
+  const stmts = [];
+  for (const r of want) {
+    const h = cleanHistory(r.history, today);
+    if (!h.length || h.length > left) { out.skipped++; continue; }
+    left -= h.length; out.days += h.length;
+    // The newest day first: the healing insert must see the product's older rows as they are now.
+    for (const x of h.slice().reverse()) stmts.push((x.day === yday ? heal : add).bind(r.slug, x.day, x.stars, x.forks));
+    stmts.push(mark.bind(HKEY(now) + ':' + r.slug));
+  }
+  if (out.days) stmts.push(env.DB.prepare('INSERT INTO days (day, n) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET n = n + ?2').bind('hist-' + today, out.days));
+  for (let i = 0; i < stmts.length; i += 90) await env.DB.batch(stmts.slice(i, i + 90));
+  return out;
 }
 
 // Public, key-free reads for other Flisk apps (Voto reads both on its tick). Any origin, five minutes at the edge.
@@ -238,8 +287,22 @@ export async function handle(req, env, deps = {}) {
       for (const r of pts) if (was[r.slug] !== (r.stars | 0)) env.STARS.writeDataPoint({ indexes: [r.slug], blobs: [r.slug], doubles: [r.stars | 0, r.forks | 0] });
     }
     const yday = dayOf(deps.now() - 864e5);
+    // Rows with `history` (the CI scripts send it for a repo listed after it began gaining stars): daily snapshots for past days.
+    // Free-plan guards: at most HISTORY_SLUGS products a request, at most HISTORY_ROWS_PER_DAY history rows a day (3 D1 writes each), D1 batches of 90.
+    const hist = await ingestHistory(env, rows, today, yday, deps.now());
     for (let i = 0; i < rows.length; i += 45) await env.DB.batch(rows.slice(i, i + 45).flatMap((r) => [base.bind(r.slug, yday, r.stars | 0, r.forks | 0, today), st.bind(r.slug, today, r.stars | 0, r.forks | 0)]));
-    return json({ saved: rows.length, day: today });
+    if (hist.days) await dropLoadCache(env);
+    return json({ saved: rows.length, day: today, ...(hist.asked ? { history: hist } : {}) });
+  }
+  if (req.method === 'GET' && path === '/api/needs-history') {
+    const key = env.INGEST_KEY;
+    if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
+    const limit = Math.min(Math.max(Number(u.searchParams.get('limit')) || 8, 1), 20);
+    const left = historyLeft(env, await historyUsed(env, today));
+    if (left <= 0) return json({ repos: [], day: today, spent: true });
+    // Listed in the last 3 days (products_created index) and nothing older than yesterday: no star history yet.
+    const repos = (await env.DB.prepare("SELECT p.slug, p.repo FROM products p WHERE p.created > ?1 AND p.repo NOT LIKE 'site/%' AND NOT EXISTS (SELECT 1 FROM snapshots s WHERE s.slug = p.slug AND s.day < ?2) ORDER BY p.created DESC LIMIT ?3").bind(deps.now() - 3 * 864e5, dayOf(deps.now() - 864e5), limit).all()).results || [];
+    return json({ repos, day: today });
   }
   if (req.method === 'POST' && path === '/api/ingest-facts') {
     const key = env.INGEST_KEY;

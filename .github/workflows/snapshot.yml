@@ -9,6 +9,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      # First, history for repos users listed since the last run: the snapshot below would otherwise write their yesterday from today's count.
+      - run: bun scripts/star-history.mjs
+        timeout-minutes: 4
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
       - run: bun scripts/ci-snapshot.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

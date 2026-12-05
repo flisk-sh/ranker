@@ -20,3 +20,10 @@ jobs:
       - run: bun scripts/languages.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # Repos listed above get their last 30 days of stars now, so "daily" is right from the first hour. Never fails the job.
+      - run: bun scripts/star-history.mjs
+        timeout-minutes: 4
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
