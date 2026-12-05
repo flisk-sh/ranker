@@ -23,7 +23,7 @@ Options: `?period=daily|weekly|monthly|yearly` (case-insensitive, default: `dail
 
 ## Logos and seeding
 
-Each product shows its GitHub owner's avatar (letter tile if it fails to load). The `seed-trendshift` workflow runs hourly and submits every repo listed on trendshift.io (`bun scripts/trendshift.mjs`); repos already listed are skipped. It also runs `scripts/languages.mjs`, which adds the top repos in unusual languages (Starlark, Lobster, Zig, Gleam, ...) plus `aaif-goose/goose`, one slice of the language list per hour.
+Each product shows its GitHub owner's avatar (letter tile if it fails to load). The `seed-trendshift` workflow runs hourly and submits every repo listed on trendshift.io: daily, live mentions, weekly, monthly, yearly and GitHub trending (`bun scripts/trendshift.mjs`); repos already listed are skipped. Sponsor ads are not repos and are never submitted. The job fails when the daily page yields fewer than 10 repos, which means Trendshift changed its markup. It also runs `scripts/languages.mjs`, which adds the top repos in unusual languages (Starlark, Lobster, Zig, Gleam, ...) plus `aaif-goose/goose`, one slice of the language list per hour.
 
 ## Develop
 
