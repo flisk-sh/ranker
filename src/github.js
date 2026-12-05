@@ -8,6 +8,18 @@ export function parseRepo(input) {
   return `${m[1]}/${m[2]}`;
 }
 
+// A request path used as an address: "/owner/repo(.git)(/)", or "/[http(s)://][www.]github.com/owner/repo(.git)(/anything)" -> "owner/repo"; anything else -> ''.
+// A bare "/a/b/c" is not an address (only the github.com forms may carry extra path), and "/api/x", "/badge/x", "/p/x", "/site/x" never are.
+export function repoFromPath(path) {
+  let p = String(path || '');
+  try { p = decodeURIComponent(p); } catch { return ''; }
+  const m = /^\/(?:https?:\/{1,2})?((?:www\.)?github\.com\/.*)$/i.exec(p);
+  if (m) return parseRepo('https://' + m[1]);
+  const b = /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(p);
+  if (!b || /^(api|badge|p|site|login|logout|auth)$/i.test(b[1])) return '';
+  return parseRepo(`https://github.com/${b[1]}/${b[2]}`);
+}
+
 export const slugOf = (repo) => repo.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const headers = (env) => (env?.GITHUB_TOKEN ? { ...UA, authorization: `Bearer ${env.GITHUB_TOKEN}` } : UA);
@@ -25,7 +37,7 @@ export async function fetchRepo(repo, { fetch: f = fetch, env } = {}) {
   return {
     repo: j.full_name || repo,
     name: j.name,
-    tagline: String(j.description || '').slice(0, 200),
+    tagline: clip(String(j.description || '').trim(), 200),
     homepage: /^https?:\/\//.test(j.homepage || '') ? j.homepage : '',
     license: j.license?.spdx_id && j.license.spdx_id !== 'NOASSERTION' ? j.license.spdx_id : '',
     language: j.language || '',
@@ -81,4 +93,45 @@ export async function resolveLink(input, { fetch: f = fetch } = {}) {
     if (r?.ok) return find((await r.text().catch(() => '')).slice(0, 400000));
   }
   return '';
+}
+
+// Website-only products (no public GitHub repo) are stored under "site/<host>", so every URL, slug and
+// lookup that works for "owner/repo" works for them too. They have no stars; GitHub is never asked about them.
+export const isSite = (repo) => String(repo || '').startsWith('site/');
+const NOT_SITE = /\b(localhost|producthunt\.com|github\.com)\b/i;
+export function siteOf(input) {
+  try {
+    const u = new URL(String(input || '').trim());
+    const h = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (!/^https?:$/.test(u.protocol) || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(h) || NOT_SITE.test(h)) return '';
+    return h;
+  } catch { return ''; }
+}
+const decodeEntities = (s) => s.replace(/&mdash;/g, '\u2014').replace(/&ndash;/g, '\u2013').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const meta = (html, re) => { const m = re.exec(html); return m ? decodeEntities(m[1]).trim() : ''; };
+const attr = (html, key) => meta(html, new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']`, 'i')) || meta(html, new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["']`, 'i'));
+
+// Same shape as fetchRepo, read from the site's own page: name, line and homepage; stars stay 0.
+export async function fetchSite(host, { fetch: f = fetch } = {}) {
+  const homepage = `https://${host}/`;
+  const r = await f(homepage, { headers: { 'user-agent': 'flisk-ranker' }, redirect: 'follow' }).catch(() => null);
+  if (!r?.ok) return { error: 'That website did not answer. Try again in a minute.' };
+  const html = (await r.text().catch(() => '')).slice(0, 200000);
+  const title = attr(html, 'og:site_name') || meta(html, /<title[^>]*>([^<]*)<\/title>/i).split(/\s+[\u2014\u2013|:-]\s+/)[0] || host;
+  const line = attr(html, 'og:description') || attr(html, 'description');
+  return { repo: `site/${host}`, name: clip(title, 80), tagline: clip(line, 200), homepage, license: '', language: '', topics: '', stars: 0, forks: 0 };
+}
+
+// True when the site's home page carries this product's Ranker badge.
+export async function hasSiteBadge(homepage, slug, { fetch: f = fetch, origin = 'https://ranker.flisk.si' } = {}) {
+  const r = await f(homepage, { headers: { 'user-agent': 'flisk-ranker' } }).catch(() => null);
+  if (!r?.ok) return false;
+  return (await r.text().catch(() => '')).includes(`${new URL(origin).host}/badge/${slug}.svg`);
+}
+
+// Cut at a word, not mid-word, and say so.
+function clip(s, n) {
+  if (s.length <= n) return s;
+  const c = s.slice(0, n - 1), i = c.lastIndexOf(' ');
+  return (i > n * 0.6 ? c.slice(0, i) : c).replace(/[\s,;:.-]+$/, '') + '\u2026';
 }

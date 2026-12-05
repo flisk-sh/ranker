@@ -11,7 +11,7 @@ async function getJson(f, url) {
 
 export async function searchHN(q, since, f) {
   const j = await getJson(f, `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(q)}&tags=(story,comment)&hitsPerPage=30&typoTolerance=false&numericFilters=created_at_i>${Math.floor(since / 1000)}`);
-  return (j?.hits || []).map((h) => ({ source: 'Hacker News', url: `https://news.ycombinator.com/item?id=${h.objectID}`, text: clip(h.title || h.story_title ? `${h.title || h.story_title} ${h.comment_text || ''}` : h.comment_text || h.story_text, 400), author: clip(h.author, 60), at: (h.created_at_i || 0) * 1000 }));
+  return (j?.hits || []).map((h) => ({ source: 'Hacker News', url: `https://news.ycombinator.com/item?id=${h.objectID}`, text: clip([h.title || h.story_title, h.comment_text || h.story_text].filter(Boolean).join(' '), 400), author: clip(h.author, 60), at: (h.created_at_i || 0) * 1000 }));
 }
 
 export async function searchBluesky(q, since, f) {
@@ -34,11 +34,11 @@ export function matches(text, phrases) {
 }
 
 // Looks for the products checked longest ago, a few per call (the Worker allows 50 outgoing requests).
+// The products_mentioned index hands over the `max` oldest rows; the old way read every product and every `days` row
+// on each call, and pulse() calls this up to every 20 seconds.
 export async function refreshMentions(env, deps = {}, max = 8, ttl = 36e5) {
   const f = deps.fetch || fetch, now = (deps.now || Date.now)();
-  const ps = (await env.DB.prepare('SELECT slug, repo, homepage FROM products').all()).results || [];
-  const seen = Object.fromEntries(((await env.DB.prepare("SELECT day, n FROM days WHERE day LIKE 'm-%'").all()).results || []).map((r) => [r.day, r.n]));
-  const due = ps.filter((p) => now - (seen['m-' + p.slug] || 0) > ttl).sort((a, b) => (seen['m-' + a.slug] || 0) - (seen['m-' + b.slug] || 0)).slice(0, max);
+  const due = (await env.DB.prepare('SELECT slug, repo, homepage FROM products WHERE mentioned < ? ORDER BY mentioned LIMIT ?').bind(now - ttl, max).all()).results || [];
   let added = 0;
   for (const p of due) {
     const phrases = phrasesOf(p), since = now - 30 * 864e5;
@@ -48,7 +48,7 @@ export async function refreshMentions(env, deps = {}, max = 8, ttl = 36e5) {
       const r = await env.DB.prepare('INSERT OR IGNORE INTO mentions (url, slug, source, text, author, at) VALUES (?,?,?,?,?,?)').bind(m.url, p.slug, m.source, m.text, m.author, m.at).run();
       added += r.meta?.changes || 0;
     }
-    await env.DB.prepare('INSERT OR REPLACE INTO days (day, n) VALUES (?, ?)').bind('m-' + p.slug, now).run();
+    await env.DB.prepare('UPDATE products SET mentioned = ? WHERE slug = ?').bind(now, p.slug).run();
   }
   return added;
 }

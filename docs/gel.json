@@ -1,0 +1,110 @@
+{
+  "mode": "block",
+  "guards": {
+    "secret-scan": "block",
+    "pinned-actions": "report",
+    "workflow-permissions": "report",
+    "dead-links": "block",
+    "done-without-green": "block",
+    "api-contract": "block",
+    "migrations-append-only": "block",
+    "workflow-timeouts": "report",
+    "frozen-install": "report",
+    "tests-with-change": "report",
+    "adr-required": "report",
+    "repo-health": "report",
+    "status-declared": "report",
+    "dependabot-config": "report",
+    "gitattributes-eol": "report",
+    "release-integrity": "report",
+    "five-second-test": "report",
+    "cta-label": "report",
+    "next-cta": "report",
+    "agent-readiness": "report",
+    "north-star": "report",
+    "product-brief": "report",
+    "ice-score": "report",
+    "click-map": "report",
+    "input-in-viewport": "report",
+    "stale-base": "report",
+    "public-env-secrets": "report",
+    "queue-merge-group-parity": "report",
+    "queue-cost-budget": "report",
+    "queue-main-duplicates": "report",
+    "queue-required-satisfiable": "report",
+    "sonar-patterns": "report",
+    "checks-green": "report",
+    "deploy-delivered": "report",
+    "change-verified": "report",
+    "perf-budget": "report",
+    "risk-history": "report",
+    "worker-request-budget": "report",
+    "install-ignore-scripts": "report",
+    "curl-https-only": "report",
+    "log-injection": "report",
+    "workflow-checkout-safety": "report",
+    "model-deprecation": "report",
+    "llm-surface": "report",
+    "grasp": "report",
+    "worker-site-hygiene": "report",
+    "package-metadata": "report",
+    "wrangler-observability": "report",
+    "html-a11y-basics": "report",
+    "debug-statements": "report",
+    "env-example-parity": "report",
+    "seo-meta": "report",
+    "site-files": "report",
+    "legal-pages": "report",
+    "repeat-fix": "report",
+    "crawl-trap": "report"
+  },
+  "status": "active",
+  "owner": "@odykyi",
+  "north_star": {
+    "metric": "mean error of the star counts ranker.flisk.si shows versus GitHub live, on Trendshift top 25",
+    "baseline": "the star counts Trendshift shows for the same repos",
+    "target": {
+      "ratio": 1.5,
+      "better": "lower"
+    },
+    "result": "bench/north-star.json",
+    "evidence": "docs/north-star/README.md",
+    "measure": "node bench/north-star.mjs --write",
+    "max_age_days": 90
+  },
+  "brief": {
+    "result": "docs/brief.json",
+    "max_age_days": 90,
+    "what": {
+      "answer": "ranks GitHub products by stars gained with live badges",
+      "metric": "percent error of the star counts shown",
+      "target": 1,
+      "better": "lower"
+    },
+    "who": {
+      "answer": "open source makers who want a ranked badge",
+      "metric": "visitors in the last 30 days",
+      "target": 100
+    },
+    "why": {
+      "answer": "stars gained show what is rising, not what is old",
+      "metric": "pages viewed per visit",
+      "target": 4
+    },
+    "how": {
+      "answer": "hourly GitHub snapshots ranked the same way for everyone",
+      "metric": "tests passing in CI",
+      "target": 100
+    },
+    "where": {
+      "answer": "found at ranker.flisk.si and through README badges",
+      "metric": "visitors not arriving direct in 30 days",
+      "target": 20
+    },
+    "when": {
+      "answer": "each time someone checks what is trending today",
+      "metric": "visits per visitor",
+      "target": 2
+    }
+  }
+}

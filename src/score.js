@@ -42,3 +42,39 @@ const SKILL_TOPICS = new Set(['skills', 'skill', 'agent-skills', 'claude-skills'
 const SKILL_REPO = /(^|[\s\/_-])skills?([\s\/_-]|$)/i;
 export const isSkill = (p) => SKILL_REPO.test(`${p.repo || ''} ${p.slug || ''}`) || String(p.topics || '').split(',').some((t) => SKILL_TOPICS.has(t.trim().toLowerCase()));
 export function skillsOnly(rows) { return rows.filter(isSkill).map((r, i) => ({ ...r, rank: i + 1 })); }
+// Own achievements: the best rank (top 10 or better) a product reached in each period, overall and in its
+// language, and the first day it reached it. A badge needs a full period of history and at least
+// minField ranked products in its scope. Counts products ahead instead of sorting, so it stays cheap.
+export function earned(p, products, snaps, today = dayOf(), { top = 10, days = 90, minField = 10 } = {}) {
+  const from = addDays(today, -(days + 30)), by = new Map();
+  for (const s of snaps) if (s.day >= from) (by.get(s.slug) || by.set(s.slug, []).get(s.slug)).push(s);
+  const lines = [];
+  for (const pr of products) {
+    const list = (by.get(pr.slug) || []).sort((a, b) => (a.day < b.day ? -1 : 1));
+    if (list.length) lines.push({ slug: pr.slug, lang: pr.language || '', list });
+  }
+  const at = (list, day) => { let r = null; for (const s of list) { if (s.day > day) break; r = s; } return r; };
+  const mine = (by.get(p.slug) || []).map((s) => s.day).filter((d) => d >= addDays(today, -days)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const out = [], best = {};
+  for (const day of mine) for (const period of ['daily', 'weekly', 'monthly']) {
+    const start = addDays(day, -PERIODS[period]), rows = [];
+    for (const l of lines) {
+      const last = at(l.list, day);
+      if (!last) continue;
+      const base = at(l.list, start);
+      if (!base) continue;
+      rows.push({ slug: l.slug, lang: l.lang, gain: last.stars - base.stars, stars: last.stars });
+    }
+    const me = rows.find((r) => r.slug === p.slug);
+    if (!me || me.gain <= 0) continue;
+    for (const scope of p.language ? ['all', 'language'] : ['all']) {
+      const field = scope === 'all' ? rows : rows.filter((r) => r.lang === p.language);
+      if (field.length < minField) continue;
+      const rank = 1 + field.filter((r) => r.gain > me.gain || (r.gain === me.gain && (r.stars > me.stars || (r.stars === me.stars && r.slug < me.slug)))).length;
+      const k = `${period}-${scope}`;
+      if (rank <= top && (!best[k] || rank < best[k].rank)) best[k] = { period, scope, rank, day, stars: me.stars };
+    }
+  }
+  for (const k of Object.keys(best)) out.push(best[k]);
+  return out.sort((a, b) => a.rank - b.rank || (a.day < b.day ? -1 : 1));
+}

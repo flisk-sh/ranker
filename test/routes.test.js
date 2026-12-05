@@ -26,7 +26,7 @@ test('submit imports the repo, lists it and serves its badge', async () => {
   const r = await t.post('/api/submit', { url: 'https://github.com/acme/run' });
   expect(r.status).toBe(200);
   expect((await r.json()).slug).toBe('acme-run');
-  const page = await (await t.call('/p/acme-run')).text();
+  const page = await (await t.call('/acme/run')).text();
   expect(page).toContain('Check my README');
   const b = await t.call('/badge/acme-run.svg');
   expect(b.headers.get('content-type')).toContain('image/svg+xml');
@@ -38,7 +38,7 @@ test('the momentum chart carries every day and its range buttons', async () => {
   const t = setup({ 'acme/run': { stars: 120 } });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
   t.env.DB.raw.run('INSERT INTO snapshots VALUES (?,?,?,0)', ['acme-run', '2026-11-15', 110]);
-  const html = await (await t.call('/p/acme-run')).text();
+  const html = await (await t.call('/acme/run')).text();
   expect(html).toContain('data-mom="[[&quot;2026-11-15&quot;,110],[&quot;2026-11-16&quot;,120]]"');
   expect(html).toContain('pointermove');
   expect(html).toContain('data-r="30"');
@@ -186,7 +186,7 @@ test('ingest needs the key and saves today\'s snapshot', async () => {
 test('the product page links to the Cilytics scan of its repo', async () => {
   const t = setup({ 'acme/run': { stars: 10 } });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
-  const html = await (await t.call('/p/acme-run')).text();
+  const html = await (await t.call('/acme/run')).text();
   expect(html).toContain('https://cilytics.flisk.si/?repo=acme/run');
   expect(html).toContain('Scanned: CI health + GEL guards');
 });
@@ -194,7 +194,7 @@ test('the product page links to the Cilytics scan of its repo', async () => {
 test('the product page scans the repo in the browser for an OSS score and GEL guards', async () => {
   const t = setup({ 'acme/run': { stars: 10 } });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
-  const html = await (await t.call('/p/acme-run')).text();
+  const html = await (await t.call('/Acme/Run')).text();
   expect(html).toContain('id="oss"');
   expect(html).toContain('https://cilytics.flisk.si/scan.mjs');
   expect(html).toContain('"acme/run"');
@@ -213,9 +213,9 @@ test('awesome lists are left out of the home list unless asked', async () => {
   await t.post('/api/submit', { url: 'https://github.com/sindresorhus/awesome' });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
   const def = await (await t.call('/')).text(), all = await (await t.call('/?awesome=1')).text();
-  expect(def).not.toContain('/p/sindresorhus-awesome');
-  expect(def).toContain('/p/acme-run');
-  expect(all).toContain('/p/sindresorhus-awesome');
+  expect(def).not.toContain('/sindresorhus/awesome');
+  expect(def).toContain('/acme/run');
+  expect(all).toContain('/sindresorhus/awesome');
 });
 
 test('/api/mentions answers with no mentions', async () => {
@@ -225,8 +225,10 @@ test('/api/mentions answers with no mentions', async () => {
   expect((await r.json()).items).toEqual([]);
 });
 
-test('page views share one catalog read for a minute, and a submit refreshes it', async () => {
+test('page views share one catalog build, and a submit rebuilds it 15 minutes later', async () => {
   const t = setup({ 'acme/run': { stars: 10 }, 'acme/two': { stars: 5 } });
+  let clock = NOW;
+  t.deps.now = () => clock;
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });
   let reads = 0;
   const prepare = t.env.DB.prepare.bind(t.env.DB);
@@ -234,7 +236,13 @@ test('page views share one catalog read for a minute, and a submit refreshes it'
   await t.call('/'); await t.call('/'); await t.call('/live');
   expect(reads).toBe(1);
   await t.post('/api/submit', { url: 'https://github.com/acme/two' });
+  // The new product's own page and badge read its rows by key until the next build.
+  expect((await t.call('/acme/two')).status).toBe(200);
+  expect(await (await t.call('/badge/acme-two.svg')).text()).not.toContain('Not listed yet');
   await t.call('/');
+  expect(reads).toBe(1);
+  clock += 16 * 60000;
+  expect(await (await t.call('/')).text()).toContain('acme/two');
   expect(reads).toBe(2);
 });
 
@@ -251,4 +259,14 @@ test('search filters cover the whole catalog, not only the rendered rows', async
   const sk = await (await t.call('/api/search?k=1')).json();
   expect(sk.n).toBe(1);
   expect(sk.html).toContain('acme-agent-skills');
+});
+
+test('old /p/<slug> links move to the GitHub-style /<owner>/<repo> page', async () => {
+  const t = setup({ 'acme/run': { stars: 10 } });
+  await t.post('/api/submit', { url: 'https://github.com/acme/run' });
+  const r = await t.call('/p/acme-run');
+  expect(r.status).toBe(301);
+  expect(r.headers.get('location')).toBe('/acme/run');
+  expect((await t.call('/api/mentions?limit=1')).status).toBe(200);
+  expect((await t.call('/nobody/here')).status).toBe(302); // not listed: sent to the submit page (see github-prefix.test.js)
 });
