@@ -9,14 +9,13 @@ export const PAGES = ['/', '/live-mentions', '/weekly', '/monthly', '/yearly', '
 export const MIN_DAILY = 10;
 
 const NAME = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\s*\/\s*([A-Za-z0-9_.-]{1,100})$/;
-const ENTITIES = { '&amp;': '&', '&#x27;': "'", '&#39;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>' };
 
 // Trendshift lists a repo as <a href="/repositories/<id>">owner/repo</a>. It has no github.com link per row: the only
 // github.com links on its pages are sponsor ads and the footer, which are not trending repos and must not be seeded.
 export function parseRepos(html) {
   const seen = new Set(), out = [];
   for (const m of String(html).matchAll(/<a\b[^>]*?\bhref=["'](?:https?:\/\/(?:www\.)?trendshift\.io)?\/repositories\/\d+[^"']*["'][^>]*>([^]*?)<\/a>/gi)) {
-    const text = m[1].replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/&(?:amp|quot|lt|gt|#x27|#39);/g, (e) => ENTITIES[e]).trim();
+    const text = m[1].replace(/<[^>]*>/g, '').replace(/[<>]/g, '').trim(); // no entity decoding: owner/repo never contains one, and decoding would re-create tags
     const n = NAME.exec(text);
     if (!n) continue;
     const repo = `${n[1]}/${n[2]}`.replace(/\.git$/, '');
