@@ -15,7 +15,7 @@ const NAME = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\s*\/\s*([A-Za-z0-9_.-]{1,100})$/;
 export function parseRepos(html) {
   const seen = new Set(), out = [];
   for (const m of String(html).matchAll(/<a\b[^>]*?\bhref=["'](?:https?:\/\/(?:www\.)?trendshift\.io)?\/repositories\/\d+[^"']*["'][^>]*>([^]*?)<\/a>/gi)) {
-    const text = m[1].replace(/<[^>]*>/g, '').replace(/[<>]/g, '').trim(); // no entity decoding: owner/repo never contains one, and decoding would re-create tags
+    const text = m[1].split(/<[^>]*>/).join('').trim(); // text between the tags; NAME only admits owner/repo characters, so anything left over from broken markup is rejected, and no entity is decoded (it could rebuild a tag)
     const n = NAME.exec(text);
     if (!n) continue;
     const repo = `${n[1]}/${n[2]}`.replace(/\.git$/, '');

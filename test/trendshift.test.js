@@ -20,6 +20,10 @@ test('parseRepos takes owner/repo text, dedupes case-insensitively, and skips an
   expect(parseRepos(html)).toEqual(['RinDig/icm-architect', 'a/b']);
 });
 
+test('parseRepos rejects broken or nested markup instead of guessing', () => {
+  expect(parseRepos('<a href="/repositories/1"><scr<b>ipt>a/b</a><a href="/repositories/2">&lt;script&gt;x/y</a>')).toEqual([]);
+});
+
 test('parseRepos is empty for markup it does not know', () => {
   expect(parseRepos('<div>nothing</div>')).toEqual([]);
   expect(parseRepos('')).toEqual([]);
