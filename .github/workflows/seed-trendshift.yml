@@ -1,5 +1,5 @@
 name: seed-trendshift
-# Every hour: add the repos Trendshift lists and the top repos in unusual languages to ranker.flisk.si. Already listed repos are skipped by the API.
+# Every hour: add the repos Trendshift lists and the top repos in unusual languages to ranker.flisk.si, then backfill the past days of the new ones. Already listed repos are skipped by the API.
 on:
   schedule:
     - cron: '17 * * * *'
@@ -17,6 +17,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - run: bun scripts/trendshift.mjs
+      # A failing seeder (Trendshift changed its markup) must not stop the others, so these run unless the job was cancelled.
       - run: bun scripts/languages.mjs
+        if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # Backfill the past days of repos listed since the last run, so they rank by what they really gained (needs the migration and the Worker that serves /api/history-todo).
+      - run: bun scripts/history.mjs
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}

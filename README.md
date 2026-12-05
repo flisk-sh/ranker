@@ -25,6 +25,10 @@ Options: `?period=daily|weekly|monthly|yearly` (case-insensitive, default: `dail
 
 Each product shows its GitHub owner's avatar (letter tile if it fails to load). The `seed-trendshift` workflow runs hourly and submits every repo listed on trendshift.io: daily, live mentions, weekly, monthly, yearly and GitHub trending (`bun scripts/trendshift.mjs`); repos already listed are skipped. Sponsor ads are not repos and are never submitted. The job fails when the daily page yields fewer than 10 repos, which means Trendshift changed its markup. It also runs `scripts/languages.mjs`, which adds the top repos in unusual languages (Starlark, Lobster, Zig, Gleam, ...) plus `aaif-goose/goose`, one slice of the language list per hour.
 
+## Star history of new repos
+
+A listed repo has one snapshot a day from the day it is found, so without more its first days would count only the stars after it was found, not the ones that made it trend. `scripts/history.mjs` (the last step of `seed-trendshift`) fixes that: for each repo with `products.history = 0` (newest first, at most 20 and 400 GitHub calls a run) it reads GitHub's stargazer times, finds the star count at the end of each of the last 7 days with a binary search over the stargazer pages (about 10 reads a boundary even for a very large repo), and posts them to `POST /api/ingest-history`. That endpoint takes only past days (never today), only for a product still at `history = 0`, replaces the fake baseline the first hourly snapshot wrote, marks the product done and rebuilds the catalog from all days (a normal rebuild rereads only the last three). A repo GitHub will not read (404, blocked, or a very large repo hitting its page limit) is marked done with no days, so it is not retried every hour; a rate limit stops the run and the next one goes on. `GET /api/history-todo?limit=` lists what is waiting. Both endpoints need `INGEST_KEY`.
+
 ## Develop
 
 ```bash
@@ -34,7 +38,7 @@ bun scripts/dev.mjs   # http://localhost:8820, sample data, fake GitHub
 
 ## Deploy
 
-Cloudflare Worker with D1. Create the database, put its id in `wrangler.toml`, apply `schema.sql`, then `bunx wrangler@4 deploy`. An existing database also needs each file in `migrations/` once, before the deploy that uses it.
+Cloudflare Worker with D1. Create the database, put its id in `wrangler.toml`, apply `schema.sql`, then `bunx wrangler@4 deploy`. An existing database also needs each file in `migrations/` once, before the deploy that uses it (`2026-12-05-history.sql` adds `products.history`; repos listed before 2026-12-05 UTC keep the history they have).
 The hourly cron snapshots at most 40 products per run (Workers Free allows 50 outside calls).
 To stay inside the free plan's 5M D1 rows a day, the catalog (products, 3 months of daily snapshots, mentions) is built at most once per 45 minutes and served from the isolate memo and the colo's Cache API in between, so page views and badges cost 0 D1 reads; a submit drops both caches. Product and compare pages read only the `facts` rows for the products they show.
 Set `GITHUB_TOKEN` as a secret for a higher GitHub rate limit.

@@ -43,10 +43,11 @@ const PART = 400000; // characters per catalog row; a D1 row holds 2 MB at most
 // Tests and local runs have no `caches`, and then only the isolate copy is used.
 const SHARED = 'https://ranker.flisk.si/__catalog';
 const shared = () => (typeof caches !== 'undefined' ? caches.default : null);
-export const dropLoadCache = async (env) => {
+// level 1: rebuild soon, keeping the old copy of past days. level 2: rebuild from all 400 days, for rows written into past days (a backfill).
+export const dropLoadCache = async (env, level = 1) => {
   memo.delete(env.DB);
   shared()?.delete(SHARED).catch(() => {});
-  try { await env.DB.prepare('UPDATE catalog SET dirty = 1 WHERE part = 0').run(); } catch {}
+  try { await env.DB.prepare('UPDATE catalog SET dirty = MAX(dirty, ?) WHERE part = 0').bind(level).run(); } catch {}
 };
 async function load(env, today, now = Date.now()) {
   const hit = memo.get(env.DB);
@@ -69,7 +70,7 @@ export async function stored(env, today, now = Date.now()) {
   const age = s ? now - s.at : Infinity;
   if (s && s.day === today && age < BUILD_TTL && !(s.dirty && age >= DIRTY_AGE)) return s.c.v;
   if (s && !(await env.DB.prepare('UPDATE catalog SET at = ? WHERE part = 0 AND at = ?').bind(now, s.at).run()).meta?.changes) return s.c.v;
-  const c = await build(env, today, s?.c);
+  const c = await build(env, today, s?.dirty >= 2 ? null : s?.c);
   const text = JSON.stringify(c), parts = [];
   for (let i = 0; i < text.length; i += PART) parts.push(text.slice(i, i + PART));
   const put = env.DB.prepare('INSERT INTO catalog (part, day, at, dirty, data) VALUES (?,?,?,0,?)');
@@ -147,7 +148,7 @@ async function submitProduct(req, env, deps) {
   if (fallback) { repo = `site/${fallback}`; slug = slugOf(repo); r = await fetchSite(fallback, { fetch: deps.fetch }); }
   if (r.error) return json({ error: r.error }, 422);
   await env.DB.batch([
-    env.DB.prepare('INSERT OR IGNORE INTO products (slug, repo, name, tagline, homepage, license, language, topics, verified, created) VALUES (?,?,?,?,?,?,?,?,0,?)').bind(slug, r.repo, r.name, r.tagline, r.homepage, r.license, r.language, r.topics, deps.now()),
+    env.DB.prepare('INSERT OR IGNORE INTO products (slug, repo, name, tagline, homepage, license, language, topics, verified, created, history) VALUES (?,?,?,?,?,?,?,?,0,?,?)').bind(slug, r.repo, r.name, r.tagline, r.homepage, r.license, r.language, r.topics, deps.now(), isSite(r.repo) ? 1 : 0),
     env.DB.prepare('INSERT OR REPLACE INTO snapshots (slug, day, stars, forks) VALUES (?,?,?,?)').bind(slug, today, r.stars, r.forks),
     env.DB.prepare('INSERT INTO days (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1').bind(today),
   ]);
@@ -240,6 +241,39 @@ export async function handle(req, env, deps = {}) {
     const yday = dayOf(deps.now() - 864e5);
     for (let i = 0; i < rows.length; i += 45) await env.DB.batch(rows.slice(i, i + 45).flatMap((r) => [base.bind(r.slug, yday, r.stars | 0, r.forks | 0, today), st.bind(r.slug, today, r.stars | 0, r.forks | 0)]));
     return json({ saved: rows.length, day: today });
+  }
+  // The repos whose past days are not backfilled yet, newest first: [{slug, repo}]. Needs the ingest key.
+  if (req.method === 'GET' && path === '/api/history-todo') {
+    const key = env.INGEST_KEY;
+    if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
+    const raw = u.searchParams.get('limit'), limit = raw === null ? 20 : /^\d{1,3}$/.test(raw) ? Number(raw) : 0;
+    if (limit < 1 || limit > 100) return json({ error: 'limit must be a whole number from 1 to 100' }, 400);
+    const rows = (await env.DB.prepare("SELECT slug, repo FROM products WHERE history = 0 AND repo NOT LIKE 'site/%' ORDER BY created DESC LIMIT ?").bind(limit).all()).results || [];
+    return json(rows);
+  }
+  // Past days of a new product, from GitHub's stargazer times: {rows: [{slug, days: [{day, stars, forks}]}]}. Needs the ingest key.
+  // Only a product with history = 0 takes rows, only for days before today (today's snapshot is the hourly job's), and it is
+  // marked done afterwards, an empty `days` included (a repo the backfill cannot read is not tried forever).
+  if (req.method === 'POST' && path === '/api/ingest-history') {
+    const key = env.INGEST_KEY;
+    if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
+    const body = await req.json().catch(() => ({}));
+    const rows = (Array.isArray(body.rows) ? body.rows : []).filter((r) => r && typeof r.slug === 'string' && Array.isArray(r.days)).slice(0, 20);
+    const oldest = dayOf(deps.now() - 60 * 864e5), isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= oldest && d < today;
+    const open = new Set();
+    for (const o of (await env.DB.prepare(`SELECT slug FROM products WHERE history = 0 AND slug IN (${rows.map(() => '?').join(',') || "''"})`).bind(...rows.map((r) => r.slug)).all()).results || []) open.add(o.slug);
+    const put = env.DB.prepare('INSERT OR REPLACE INTO snapshots (slug, day, stars, forks) VALUES (?,?,?,?)');
+    const done = env.DB.prepare('UPDATE products SET history = 1 WHERE slug = ?');
+    let saved = 0, days = 0;
+    for (const r of rows) {
+      if (!open.has(r.slug)) continue;
+      const good = r.days.filter((x) => x && isDay(x.day) && Number.isInteger(x.stars) && x.stars >= 0).slice(0, 62);
+      await env.DB.batch([...good.map((x) => put.bind(r.slug, x.day, x.stars, Number.isInteger(x.forks) && x.forks >= 0 ? x.forks : 0)), done.bind(r.slug)]);
+      saved++; days += good.length;
+    }
+    // Rows were written into past days, which a normal rebuild does not read again: rebuild from all of them.
+    if (days) await dropLoadCache(env, 2);
+    return json({ saved, skipped: rows.length - saved, days });
   }
   if (req.method === 'POST' && path === '/api/ingest-facts') {
     const key = env.INGEST_KEY;

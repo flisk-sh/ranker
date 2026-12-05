@@ -9,8 +9,11 @@ CREATE TABLE IF NOT EXISTS products (
   topics TEXT NOT NULL DEFAULT '',
   verified INTEGER NOT NULL DEFAULT 0,
   created INTEGER NOT NULL,
-  mentioned INTEGER NOT NULL DEFAULT 0
+  mentioned INTEGER NOT NULL DEFAULT 0,
+  history INTEGER NOT NULL DEFAULT 0
 );
+-- history = 1 once a product's past days are backfilled from GitHub's stargazer times (or need no backfill). The backfill job reads only the 0s.
+CREATE INDEX IF NOT EXISTS products_history ON products (created) WHERE history = 0;
 -- refreshMentions takes the products searched longest ago straight from this index.
 CREATE INDEX IF NOT EXISTS products_mentioned ON products (mentioned);
 CREATE TABLE IF NOT EXISTS snapshots (
