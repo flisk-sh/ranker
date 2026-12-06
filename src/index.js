@@ -306,7 +306,7 @@ export async function handle(req, env, deps = {}) {
     if (qs.length < 2 && !lang && !min && !cat && !ver && !rising && !skills) return json({ n: 0, total: 0, html: '' });
     const d = await load(env, today, deps.now());
     const all = withoutAwesome(ranked(d, period, today));
-    // The page only renders the top 100 rows; filters and search look at the whole catalog here.
+    // The home page shows the top 100 in two sections. Search covers the whole catalog.
     const hit = all.filter((r) => (qs.length < 2 || [r.name, r.repo, r.tagline, r.slug].some((x) => String(x || '').toLowerCase().includes(qs)))
       && (!lang || r.language === lang) && (!min || r.stars >= min) && (!ver || r.verified) && (!rising || r.gain > 0)
       && (!cat || String(r.topics || '').split(',').includes(cat)) && (!skills || isSkill(r)));
@@ -408,7 +408,7 @@ export async function handle(req, env, deps = {}) {
     const d = await load(env, today, deps.now());
     const includeAwesome = u.searchParams.get('awesome') === '1';
     const rows = ranked(d, period, today);
-    const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome, lang));
+    const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome, lang, u.searchParams.get('page') === '2'));
     if (req.headers.has('cookie')) {
       response.headers.set('cache-control', 'private, no-store');
       response.headers.append('vary', 'Cookie');

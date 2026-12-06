@@ -15,7 +15,7 @@ function run(search) {
   const fv = el(), fg = el(), fk = el(), st = el();
   const ids = { q, fl, fs, fv, fg, fk, fst: st, globe: null, lm: null };
   const cats = [el({ dataset: { cat: '' } }), el({ dataset: { cat: 'cli' } }), el({ dataset: { cat: 'web' } })];
-  const rowEls = rows.map((r) => el({ dataset: { t: r.name.toLowerCase(), c: r.topics, l: r.language, v: String(r.verified), s: String(r.stars), g: r.gain > 0 ? '1' : '0', k: isSkill(r) ? '1' : '0' } }));
+  const rowEls = rows.map((r) => el({ querySelector: (s) => ({ textContent: s.includes(' a') ? r.name : r.tagline }), dataset: { r: r.repo, c: r.topics, l: r.language, v: String(r.verified), s: String(r.stars), g: r.gain > 0 ? '1' : '0', k: isSkill(r) ? '1' : '0' } }));
   const document = {
     getElementById: (i) => ids[i] ?? null,
     querySelectorAll: (s) => (s === '.row[data-t]' ? rowEls : s === '[data-cat]' ? cats : []),
