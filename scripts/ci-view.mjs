@@ -27,4 +27,4 @@ if (!products.length || !snaps.length) throw new Error('nothing to build from');
 const view = buildView({ products, snaps, mentions }, today);
 // core goes last: pages switch to the view once it is there.
 for (const name of ['won', 'extra', 'core']) await call(`/api/view?name=${name}`, { method: 'POST', body: JSON.stringify(view[name]) });
-console.log(`view saved: ${products.length} products, ${snaps.length} snapshots`);
+console.log('view saved');
