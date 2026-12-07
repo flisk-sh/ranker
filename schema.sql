@@ -39,3 +39,5 @@ CREATE INDEX IF NOT EXISTS mentions_at ON mentions (at);
 -- The built catalog (products, snapshots, mentions, facts as JSON), cut into rows of at most 400k characters.
 -- A page that needs the catalog reads these few rows instead of four whole tables.
 CREATE TABLE IF NOT EXISTS catalog (part INTEGER PRIMARY KEY, day TEXT NOT NULL, at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
+-- The view the hourly GitHub job builds (src/view.js): JSON per name, cut into rows of at most 400k characters.
+CREATE TABLE IF NOT EXISTS views (name TEXT NOT NULL, part INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (name, part));

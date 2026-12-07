@@ -1,6 +1,7 @@
 // Flisk Ranker Worker: routes plus the hourly snapshot job.
 import { parseRepo, repoFromPath, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
 import { trending, earned, withoutAwesome, isSkill, PERIODS, dayOf } from './score.js';
+import { rowsOf, sparkSnaps } from './view.js';
 import { lookup, lookupRow } from './lookup.js';
 import { badgeSvg } from './badge.js';
 import * as page from './page.js';
@@ -46,10 +47,36 @@ const shared = () => (typeof caches !== 'undefined' ? caches.default : null);
 // level 1: rebuild soon, keeping the old copy of past days. level 2: rebuild from all 400 days, for rows written into past days (a backfill).
 export const dropLoadCache = async (env, level = 1) => {
   memo.delete(env.DB);
+  views.delete(env.DB);
   shared()?.delete(SHARED).catch(() => {});
   try { await env.DB.prepare('UPDATE catalog SET dirty = MAX(dirty, ?) WHERE part = 0').bind(level).run(); } catch {}
 };
+// The view built by the hourly job. Older than VIEW_MAX (the job stopped) or missing, the catalog below is used instead.
+const views = new WeakMap();
+const VIEW_MAX = 6 * 36e5;
+async function readView(env, names, now) {
+  try {
+    const rows = (await env.DB.prepare(`SELECT name, at, data FROM views WHERE name IN (${names.map(() => '?').join(',')}) ORDER BY name, part`).bind(...names).all()).results || [];
+    const out = {};
+    for (const name of names) {
+      const parts = rows.filter((r) => r.name === name);
+      if (!parts.length || now - parts[0].at > VIEW_MAX) return null;
+      out[name] = JSON.parse(parts.map((r) => r.data).join(''));
+    }
+    return out;
+  } catch { return null; } // no views table yet, or a half-written view
+}
+async function loadView(env, now) {
+  const hit = views.get(env.DB);
+  if (hit && now - hit.t < TTL) return hit.v;
+  const got = await readView(env, ['core', 'extra'], now);
+  const v = got && { ...got.core, ...got.extra };
+  views.set(env.DB, { t: now, v });
+  return v;
+}
 async function load(env, today, now = Date.now()) {
+  const view = await loadView(env, now);
+  if (view) return view;
   const hit = memo.get(env.DB);
   if (hit && hit.today === today && now - hit.t < TTL) return hit.v;
   const cache = shared();
@@ -102,23 +129,31 @@ async function withProduct(env, d, slug, all) {
   const p = await env.DB.prepare('SELECT * FROM products WHERE slug = ?').bind(slug).first();
   if (!p) return d;
   if (have) return { ...d, products: d.products.map((x) => (x.slug === slug ? p : x)) };
-  const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE slug = ?').bind(slug).all()).results || [];
+  const snaps = await snapsOf(env, [slug]);
+  if (d.ranks) return { ...d, products: [...d.products, p], added: [...(d.added || []), ...trending([p], snaps)] };
   return { ...d, products: [...d.products, p], snaps: [...d.snaps, ...snaps] };
 }
 // One ranking per catalog copy, period and day: a product page asks for it many times, and the isolate keeps the catalog for ten minutes.
 // Callers share the array, so they only read it.
 const rankings = new WeakMap();
+const snapsOf = async (env, slugs) => (slugs.length ? (await env.DB.prepare(`SELECT slug, day, stars, forks FROM snapshots WHERE slug IN (${slugs.map(() => '?').join(',')})`).bind(...slugs).all()).results || [] : []);
+const factsOf = async (env, slugs) => {
+  const rows = slugs.length ? (await env.DB.prepare(`SELECT slug, json FROM facts WHERE slug IN (${slugs.map(() => '?').join(',')})`).bind(...slugs).all()).results || [] : [];
+  return Object.fromEntries(rows.map((r) => { try { return [r.slug, JSON.parse(r.json)]; } catch { return [r.slug, null]; } }));
+};
+// Snapshots for row sparklines: the catalog has them all, a view keeps the last 30 points of each product.
+const rowSnaps = (d, rows) => (d.ranks ? sparkSnaps(d, rows) : d.snaps);
 const ranked = (d, period, today) => {
   let by = rankings.get(d);
   if (!by) rankings.set(d, (by = new Map()));
   const key = period + today;
-  return by.get(key) || by.set(key, trending(d.products, d.snaps, period, today)).get(key);
+  return by.get(key) || by.set(key, d.ranks ? rowsOf(d, period) : trending(d.products, d.snaps, period, today)).get(key);
 };
 
 // Yesterday's rank and the rank among products that share this one's first topic, this month.
 async function rankExtras(d, p, today, ranks) {
   const y = dayOf(Date.parse(today + 'T00:00:00Z') - 864e5);
-  const prev = trending(d.products, d.snaps.filter((s) => s.day <= y), 'daily', y).find((r) => r.slug === p.slug)?.rank;
+  const prev = (d.ranks ? rowsOf(d, 'prev') : trending(d.products, d.snaps.filter((s) => s.day <= y), 'daily', y)).find((r) => r.slug === p.slug)?.rank;
   const topic = String(p.topics || '').split(',').filter(Boolean)[0];
   let cat;
   if (topic) {
@@ -297,6 +332,27 @@ export async function handle(req, env, deps = {}) {
     }
     return json({ saved: rows.length });
   }
+  // The hourly job reads the tables here and posts the view it built. Needs the ingest key.
+  if (path === '/api/export' || path === '/api/view') {
+    const key = env.INGEST_KEY;
+    if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
+    if (path === '/api/view') {
+      const name = u.searchParams.get('name');
+      if (req.method !== 'POST' || !['core', 'extra', 'won'].includes(name)) return json({ error: 'POST with name=core, extra or won.' }, 400);
+      const text = await req.text(), put = env.DB.prepare('INSERT INTO views (name, part, at, data) VALUES (?,?,?,?)'), parts = [];
+      for (let i = 0; i < text.length; i += PART) parts.push(put.bind(name, parts.length, deps.now(), text.slice(i, i + PART)));
+      if (!parts.length) return json({ error: 'Empty.' }, 400);
+      await env.DB.batch([env.DB.prepare('DELETE FROM views WHERE name = ?').bind(name), ...parts]);
+      views.delete(env.DB);
+      return json({ saved: parts.length });
+    }
+    const table = u.searchParams.get('table');
+    const q = table === 'products' ? env.DB.prepare('SELECT * FROM products')
+      : table === 'mentions' ? env.DB.prepare('SELECT url, slug, source, text, author, at FROM mentions WHERE at > ? ORDER BY at DESC LIMIT 300').bind(deps.now() - 30 * 864e5)
+      : table === 'snapshots' ? env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE day = ?').bind(u.searchParams.get('day') || today)
+      : null;
+    return q ? json((await q.all()).results || []) : json({ error: 'table must be products, mentions or snapshots' }, 400);
+  }
   if (path === '/api/lookup') {
     // Public product lookup for agents: "kiro amazon install" finds Kiro. Reads the same catalog as /api/search.
     const q = u.searchParams.get('q') || '';
@@ -318,7 +374,7 @@ export async function handle(req, env, deps = {}) {
     const hit = all.filter((r) => (qs.length < 2 || [r.name, r.repo, r.tagline, r.slug].some((x) => String(x || '').toLowerCase().includes(qs)))
       && (!lang || r.language === lang) && (!min || r.stars >= min) && (!ver || r.verified) && (!rising || r.gain > 0)
       && (!cat || String(r.topics || '').split(',').includes(cat)) && (!skills || isSkill(r)));
-    return json({ n: hit.length, total: all.length, html: hit.slice(0, 30).map((r) => page.rowHtml(r, d.snaps, d.mentions, period)).join('') });
+    return json({ n: hit.length, total: all.length, html: ((snaps) => hit.slice(0, 30).map((r) => page.rowHtml(r, snaps, d.mentions, period)).join(''))(rowSnaps(d, hit.slice(0, 30))) });
   }
   const hm = /^\/api\/hourly\/([\w-]+)$/.exec(path);
   if (hm) {
@@ -395,13 +451,17 @@ export async function handle(req, env, deps = {}) {
     d = await withProduct(env, d, d.products.find(is)?.slug || slugOf(want), true);
     const p = d.products.find(is);
     if (!p) return html(page.shell('Not found', '<h1>Not listed.</h1><p class="sub"><a href="/submit" style="text-decoration:underline">Submit it</a>.</p>'), 404);
-    return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, d.snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), d.facts[p.slug], earned(p, d.products, d.snaps, today)));
+    const snaps = d.ranks ? await snapsOf(env, [p.slug]) : d.snaps;
+    const facts = d.ranks ? await factsOf(env, [p.slug]) : d.facts;
+    const won = d.ranks ? (await readView(env, ['won'], deps.now()))?.won[p.slug] || [] : earned(p, d.products, d.snaps, today);
+    return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), facts[p.slug], won));
   }
 
   if (path === '/compare') {
     const d = await load(env, today, deps.now()), all = ranked(d, 'daily', today);
     const want = (u.searchParams.get('p') || '').split(',').filter(Boolean).slice(0, 4);
-    return html(page.compare(want.map((s) => all.find((r) => r.slug === s)).filter(Boolean), d.snaps, all, d.facts, d.mentions));
+    const picked = want.map((s) => all.find((r) => r.slug === s)).filter(Boolean), slugs = picked.map((r) => r.slug);
+    return html(page.compare(picked, d.ranks ? await snapsOf(env, slugs) : d.snaps, all, d.ranks ? await factsOf(env, slugs) : d.facts, d.mentions));
   }
   if (path === '/api/mentions') {
     const n = Math.min(60, Math.max(1, Number(u.searchParams.get('limit')) || 10));
@@ -420,7 +480,7 @@ export async function handle(req, env, deps = {}) {
     const d = await load(env, today, deps.now());
     const includeAwesome = u.searchParams.get('awesome') === '1';
     const rows = ranked(d, period, today);
-    const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, d.snaps, d.mentions, includeAwesome, lang, u.searchParams.get('page') === '2'));
+    const response = html(page.home(includeAwesome ? rows : withoutAwesome(rows), period, rowSnaps(d, (includeAwesome ? rows : withoutAwesome(rows)).slice(0, 100)), d.mentions, includeAwesome, lang, u.searchParams.get('page') === '2'));
     if (req.headers.has('cookie')) {
       response.headers.set('cache-control', 'private, no-store');
       response.headers.append('vary', 'Cookie');
@@ -482,7 +542,7 @@ export async function tick(env, deps = {}) {
 // kept in the colo's Cache API for five minutes, and a hit does no parsing, ranking or rendering.
 const PAGE_TTL = 300;
 const pageKey = (u) => u.origin + '/__page' + u.pathname + u.search;
-const UNCACHED = /^\/(api\/(mentions|ingest|history)|login|logout|auth)/;
+const UNCACHED = /^\/(api\/(mentions|ingest|history|export|view)|login|logout|auth)/;
 async function serve(req, env, ctx) {
   const u = new URL(req.url), cache = shared();
   if (!cache || req.method !== 'GET' || UNCACHED.test(u.pathname) || req.headers.get('cookie')?.includes('rk_user=')) return handle(req, env);
