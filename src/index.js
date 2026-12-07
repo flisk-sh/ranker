@@ -105,7 +105,15 @@ async function withProduct(env, d, slug, all) {
   const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE slug = ?').bind(slug).all()).results || [];
   return { ...d, products: [...d.products, p], snaps: [...d.snaps, ...snaps] };
 }
-const ranked = (d, period, today) => trending(d.products, d.snaps, period, today);
+// One ranking per catalog copy, period and day: a product page asks for it many times, and the isolate keeps the catalog for ten minutes.
+// Callers share the array, so they only read it.
+const rankings = new WeakMap();
+const ranked = (d, period, today) => {
+  let by = rankings.get(d);
+  if (!by) rankings.set(d, (by = new Map()));
+  const key = period + today;
+  return by.get(key) || by.set(key, trending(d.products, d.snaps, period, today)).get(key);
+};
 
 // Yesterday's rank and the rank among products that share this one's first topic, this month.
 async function rankExtras(d, p, today, ranks) {
@@ -334,7 +342,11 @@ export async function handle(req, env, deps = {}) {
     const p = await env.DB.prepare('SELECT slug, repo, homepage FROM products WHERE slug = ?').bind(m[1]).first();
     if (!p) return json({ error: 'Not listed.' }, 404);
     const ok = isSite(p.repo) ? await hasSiteBadge(p.homepage, p.slug, { fetch: deps.fetch, origin }) : await hasBadge(p.repo, p.slug, { fetch: deps.fetch, origin });
-    if (ok) { await env.DB.prepare('UPDATE products SET verified = 1 WHERE slug = ?').bind(p.slug).run(); await dropLoadCache(env); }
+    if (ok) {
+      await env.DB.prepare('UPDATE products SET verified = 1 WHERE slug = ?').bind(p.slug).run();
+      await dropLoadCache(env);
+      await shared()?.delete(pageKey(new URL('/' + p.repo, origin))).catch(() => {});
+    }
     return json({ verified: ok });
   }
 
@@ -466,7 +478,36 @@ export async function tick(env, deps = {}) {
   return n;
 }
 
+// Building a page parses the 2 MB catalog, far over the free plan's 10 ms of CPU. So a finished answer to a signed-out GET is
+// kept in the colo's Cache API for five minutes, and a hit does no parsing, ranking or rendering.
+const PAGE_TTL = 300;
+const pageKey = (u) => u.origin + '/__page' + u.pathname + u.search;
+const UNCACHED = /^\/(api\/(mentions|ingest|history)|login|logout|auth)/;
+async function serve(req, env, ctx) {
+  const u = new URL(req.url), cache = shared();
+  if (!cache || req.method !== 'GET' || UNCACHED.test(u.pathname) || req.headers.get('cookie')?.includes('rk_user=')) return handle(req, env);
+  const key = pageKey(u);
+  const hit = await cache.match(key).catch(() => null);
+  if (hit) {
+    const headers = new Headers(hit.headers);
+    headers.set('cache-control', headers.get('x-client-cache-control'));
+    headers.delete('x-client-cache-control');
+    const tag = headers.get('etag');
+    const same = tag && req.headers.get('if-none-match')?.split(',').some((t) => t.trim().replace(/^W\//, '') === tag);
+    return new Response(same ? null : hit.body, { status: same ? 304 : 200, headers });
+  }
+  const res = await handle(req, env);
+  if (res.status === 200 && !res.headers.has('set-cookie')) {
+    const copy = new Response(res.clone().body, res);
+    copy.headers.set('x-client-cache-control', res.headers.get('cache-control') || 'public, max-age=0');
+    copy.headers.set('cache-control', 'public, max-age=' + PAGE_TTL);
+    const put = cache.put(key, copy).catch(() => {});
+    ctx?.waitUntil?.(put);
+  }
+  return res;
+}
+
 export default {
-  fetch: async (req, env, ctx) => { ctx?.waitUntil?.(tick(env).catch(() => 0)); if (new URL(req.url).pathname === '/api/mentions') ctx?.waitUntil?.(pulse(env).catch(() => 0)); return withSecurityHeaders(await handle(req, env)); },
+  fetch: async (req, env, ctx) => { ctx?.waitUntil?.(tick(env).catch(() => 0)); if (new URL(req.url).pathname === '/api/mentions') ctx?.waitUntil?.(pulse(env).catch(() => 0)); return withSecurityHeaders(await serve(req, env, ctx)); },
   scheduled: (_e, env, ctx) => ctx.waitUntil(snapshot(env)),
 };

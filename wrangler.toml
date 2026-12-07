@@ -7,6 +7,10 @@ name = "flisk-ranker"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
+# Keeps error messages for three days (free plan: 200k log events a day).
+[observability]
+enabled = true
+
 [vars]
 SUBMITS_PER_DAY = "500"
 # Public half of login.flisk.si signing key (not secret). Secret: SESSION_SECRET.
