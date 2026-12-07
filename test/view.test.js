@@ -40,10 +40,13 @@ test('pages from the view are the same as pages from the catalog, without readin
   }
 });
 
-test('a view older than six hours is not used', async () => {
+test('a view is used for 36 hours and not longer', async () => {
   const db = seed();
   await publish(db);
-  db.raw.run('UPDATE views SET at = ?', [NOW - 7 * 36e5]);
+  db.raw.run('UPDATE views SET at = ?', [NOW - 35 * 36e5]);
+  const noCatalog = { ...db, prepare: (sql) => { if (/FROM catalog/.test(sql)) throw new Error('catalog read'); return db.prepare(sql); } };
+  expect((await call({ DB: noCatalog }, '/api/trending')).status).toBe(200);
+  db.raw.run('UPDATE views SET at = ?', [NOW - 37 * 36e5]);
   const seen = [], prepare = db.prepare;
   db.prepare = (sql) => { seen.push(sql); return prepare(sql); };
   expect((await call({ DB: { ...db } }, '/api/trending')).status).toBe(200);

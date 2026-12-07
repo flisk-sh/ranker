@@ -51,9 +51,10 @@ export const dropLoadCache = async (env, level = 1) => {
   shared()?.delete(SHARED).catch(() => {});
   try { await env.DB.prepare('UPDATE catalog SET dirty = MAX(dirty, ?) WHERE part = 0').bind(level).run(); } catch {}
 };
-// The view built by the hourly job. Older than VIEW_MAX (the job stopped) or missing, the catalog below is used instead.
+// The view built by the scheduled job. GitHub runs its hourly schedule only every few hours (13 hours apart has happened),
+// so a view stays in use for 36 hours. Older than that (the job stopped) or missing, the catalog below is used instead.
 const views = new WeakMap();
-const VIEW_MAX = 6 * 36e5;
+const VIEW_MAX = 36 * 36e5;
 async function readView(env, names, now) {
   try {
     const rows = (await env.DB.prepare(`SELECT name, at, data FROM views WHERE name IN (${names.map(() => '?').join(',')}) ORDER BY name, part`).bind(...names).all()).results || [];
