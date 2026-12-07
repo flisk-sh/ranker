@@ -13,3 +13,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INGEST_KEY: ${{ secrets.INGEST_KEY }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .view-cache.json
+          key: view-cache-${{ github.run_id }}
+          restore-keys: view-cache-
+      - run: bun scripts/ci-view.mjs
+        env:
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
