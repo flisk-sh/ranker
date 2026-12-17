@@ -5,6 +5,7 @@ Products ranked by stars gained on GitHub, each with a live README badge.
 - Submit with one GitHub link. Name, description, license and stars are imported.
 - Open any GitHub repo at `ranker.flisk.si/<address>`: `/owner/repo`, `/github.com/owner/repo` or `/https://github.com/owner/repo` (also `www.`, `http://`, `.git`, a trailing slash or extra path) goes to its page, or to the submit form with the link filled in when it is not listed yet.
 - Rank = stars gained over today, this week, this month or this year, counted the same way for everyone.
+- A product page lists alternatives: its direct competitors first (written down in [`src/rivals.js`](src/rivals.js), and its Compare button puts them side by side), then repos with shared topics, then the same language. The hourly seeder lists every competitor named there.
 - Every product gets an animated SVG badge: 250x55 (default) or 20 px high (`?size=small`).
 - The badge look is one of 625: the body (25, from total stars) times the navy rank (25, from rank position).
 - A product is "verified" when its README contains the badge.
