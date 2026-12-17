@@ -92,13 +92,13 @@ async function load(env, today, now = Date.now()) {
 export async function stored(env, today, now = Date.now()) {
   let rows;
   try { rows = (await env.DB.prepare('SELECT part, day, at, dirty, data FROM catalog ORDER BY part').all()).results || []; }
-  catch { return loadFresh(env, today); } // the catalog table is not created yet
+  catch { return loadFresh(env, today, undefined, now); } // the catalog table is not created yet
   let s = null;
   if (rows.length) try { s = { ...rows[0], c: JSON.parse(rows.map((r) => r.data).join('')) }; } catch {}
   const age = s ? now - s.at : Infinity;
   if (s && s.day === today && age < BUILD_TTL && !(s.dirty && age >= DIRTY_AGE)) return s.c.v;
   if (s && !(await env.DB.prepare('UPDATE catalog SET at = ? WHERE part = 0 AND at = ?').bind(now, s.at).run()).meta?.changes) return s.c.v;
-  const c = await build(env, today, s?.dirty >= 2 ? null : s?.c);
+  const c = await build(env, today, s?.dirty >= 2 ? null : s?.c, now);
   const text = JSON.stringify(c), parts = [];
   for (let i = 0; i < text.length; i += PART) parts.push(text.slice(i, i + PART));
   const put = env.DB.prepare('INSERT INTO catalog (part, day, at, dirty, data) VALUES (?,?,?,0,?)');
@@ -108,17 +108,17 @@ export async function stored(env, today, now = Date.now()) {
 // Snapshots of past days do not change, so a rebuild keeps the last build's copy and reads only the last three days again
 // (today's rows change every hour, and the ingest writes a new product's baseline for yesterday).
 // Once a week, or with no usable copy, all 400 days are read, which also picks up backfills.
-async function build(env, today, prev) {
+async function build(env, today, prev, now) {
   const ago = (n) => dayOf(Date.parse(today + 'T00:00:00Z') - n * 864e5);
   const from = ago(400), keep = !!prev?.v && prev.base > ago(7), since = keep ? ago(2) : from;
-  const v = await loadFresh(env, today, since);
+  const v = await loadFresh(env, today, since, now);
   if (keep) v.snaps = [...prev.v.snaps.filter((x) => x.day >= from && x.day < since), ...v.snaps];
   return { base: keep ? prev.base : today, v };
 }
-async function loadFresh(env, today, since = dayOf(Date.parse(today + 'T00:00:00Z') - 400 * 864e5)) {
+async function loadFresh(env, today, since = dayOf(Date.parse(today + 'T00:00:00Z') - 400 * 864e5), now = Date.now()) {
   const products = (await env.DB.prepare('SELECT * FROM products').all()).results || [];
   const snaps = (await env.DB.prepare('SELECT slug, day, stars, forks FROM snapshots WHERE day >= ?').bind(since).all()).results || [];
-  const mentions = (await env.DB.prepare('SELECT m.url, m.slug, m.source, m.text, m.author, m.at FROM mentions m WHERE m.at > ? ORDER BY m.at DESC LIMIT 300').bind(Date.now() - 30 * 864e5).all()).results || [];
+  const mentions = (await env.DB.prepare('SELECT m.url, m.slug, m.source, m.text, m.author, m.at FROM mentions m WHERE m.at > ? ORDER BY m.at DESC LIMIT 300').bind(now - 30 * 864e5).all()).results || [];
   const facts = Object.fromEntries(((await env.DB.prepare('SELECT slug, json FROM facts').all()).results || []).map((r) => { try { return [r.slug, JSON.parse(r.json)]; } catch { return [r.slug, null]; } }));
   return { products, snaps, mentions, facts };
 }
