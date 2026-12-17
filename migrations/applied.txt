@@ -1,0 +1,5 @@
+# Migrations already run on the live database. The deploy stops while a migrations/*.sql file is not listed here.
+2026-11-28-d1-reads.sql
+2026-12-05-history-reset.sql
+2026-12-05-history.sql
+2026-12-07-views.sql

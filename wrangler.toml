@@ -1,5 +1,5 @@
 # ranker.flisk.si on Cloudflare: products and repos ranked by what happened on GitHub, with a live README badge.
-# Deploy by hand from this folder: bunx wrangler@4 deploy.
+# Every push to main deploys after the tests pass (.github/workflows/deploy.yml).
 # Before the first deploy: bunx wrangler@4 d1 create flisk-ranker, paste the database_id below,
 # then bunx wrangler@4 d1 execute flisk-ranker --remote --file schema.sql.
 # Optional secret: GITHUB_TOKEN (raises the GitHub API limit from 60 to 5000 calls an hour).
