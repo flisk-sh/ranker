@@ -1,6 +1,7 @@
 // The view: what pages need, worked out ahead of time by the hourly GitHub job (scripts/ci-view.mjs), so a request does not
 // parse 400 days of snapshots or rank every product (the free plan allows 10 ms of CPU a request).
 import { trending, earned, PERIODS, dayOf } from './score.js';
+import { competitors } from './rivals.js';
 
 const row = (r) => [r.slug, r.stars, r.forks, r.gain, r.isNew ? 1 : 0];
 
@@ -17,7 +18,12 @@ export function buildView({ products, snaps, mentions }, today) {
     const w = earned(p, products, snaps, today);
     if (w.length) won[p.slug] = w;
   }
-  return { core: { products, ranks }, extra: { spark, mentions }, won };
+  const of = competitors(trending(products, snaps, 'daily', today)), rivals = {};
+  for (const p of products) {
+    const c = of(p.slug);
+    if (c.length) rivals[p.slug] = c;
+  }
+  return { core: { products, ranks }, extra: { spark, mentions }, won, rivals };
 }
 
 // The ranked rows of one period, shaped as `trending` gives them. `added` holds products listed after the view was built.
