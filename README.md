@@ -39,7 +39,18 @@ bun scripts/dev.mjs   # http://localhost:8820, sample data, fake GitHub
 
 ## Deploy
 
-Cloudflare Worker with D1. Create the database, put its id in `wrangler.toml`, apply `schema.sql`, then `bunx wrangler@4 deploy`. An existing database also needs each file in `migrations/` once, before the deploy that uses it (`2026-12-05-history.sql` adds `products.history`; repos listed before 2026-12-05 UTC keep the history they have).
+Cloudflare Worker with D1. Every push to `main` deploys it, after `bun test` passes ([`deploy.yml`](.github/workflows/deploy.yml)). Its token comes from [flisk-sh/secrets](https://github.com/flisk-sh/secrets/blob/main/AGENTS.md); nobody pastes it by hand.
+
+Migrations are not automatic. Each file in `migrations/` runs once on an existing database, before the deploy that uses it (`2026-12-05-history.sql` adds `products.history`; repos listed before 2026-12-05 UTC keep the history they have):
+
+```bash
+bunx wrangler@4 d1 execute flisk-ranker --remote --file migrations/<file>.sql
+```
+
+Then add the file name to [`migrations/applied.txt`](migrations/applied.txt), in the same pull request as the migration. While a migration is missing from that list, the deploy run fails and the old version stays live. The list is not checked against the database, so add a name only after the command succeeds.
+
+For a new setup, create the database, put its id in `wrangler.toml` and apply `schema.sql` before the first deploy.
+
 The hourly cron snapshots at most 40 products per run (Workers Free allows 50 outside calls).
 To stay inside the free plan's 5M D1 rows a day, the catalog (products, 3 months of daily snapshots, mentions) is built at most once per 45 minutes and served from the isolate memo and the colo's Cache API in between, so page views and badges cost 0 D1 reads; a submit drops both caches. Product and compare pages read only the `facts` rows for the products they show.
 Set `GITHUB_TOKEN` as a secret for a higher GitHub rate limit.
