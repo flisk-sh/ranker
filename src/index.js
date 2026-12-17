@@ -2,6 +2,7 @@
 import { parseRepo, repoFromPath, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
 import { trending, earned, withoutAwesome, isSkill, PERIODS, dayOf } from './score.js';
 import { rowsOf, sparkSnaps } from './view.js';
+import { competitors } from './rivals.js';
 import { lookup, lookupRow } from './lookup.js';
 import { badgeSvg } from './badge.js';
 import * as page from './page.js';
@@ -339,7 +340,7 @@ export async function handle(req, env, deps = {}) {
     if (!key || req.headers.get('authorization') !== `Bearer ${key}`) return json({ error: 'No.' }, 401);
     if (path === '/api/view') {
       const name = u.searchParams.get('name');
-      if (req.method !== 'POST' || !['core', 'extra', 'won'].includes(name)) return json({ error: 'POST with name=core, extra or won.' }, 400);
+      if (req.method !== 'POST' || !['core', 'extra', 'won', 'rivals'].includes(name)) return json({ error: 'POST with name=core, extra, won or rivals.' }, 400);
       const text = await req.text(), put = env.DB.prepare('INSERT INTO views (name, part, at, data) VALUES (?,?,?,?)'), parts = [];
       for (let i = 0; i < text.length; i += PART) parts.push(put.bind(name, parts.length, deps.now(), text.slice(i, i + PART)));
       if (!parts.length) return json({ error: 'Empty.' }, 400);
@@ -464,7 +465,9 @@ export async function handle(req, env, deps = {}) {
     const snaps = d.ranks ? await snapsOf(env, [p.slug]) : d.snaps;
     const facts = d.ranks ? await factsOf(env, [p.slug]) : d.facts;
     const won = d.ranks ? (await readView(env, ['won'], deps.now()))?.won[p.slug] || [] : earned(p, d.products, d.snaps, today);
-    return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), facts[p.slug], won));
+    // With a view the hourly job has worked the competitors out; matching the whole catalog here would cost too much CPU.
+    const rivals = d.ranks ? (await readView(env, ['rivals'], deps.now()))?.rivals[p.slug] || [] : competitors(ranked(d, 'daily', today))(p.slug);
+    return html(page.product(p, ranked(d, 'daily', today).find((r) => r.slug === p.slug), origin, snaps, ranked(d, 'daily', today), await rankExtras(d, p, today, Object.fromEntries(Object.keys(PERIODS).map((k) => [k, ranked(d, k, today).find((r) => r.slug === p.slug)?.rank]))), d.mentions.filter((m) => m.slug === p.slug), facts[p.slug], won, rivals));
   }
 
   if (path === '/compare') {

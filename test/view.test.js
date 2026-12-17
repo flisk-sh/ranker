@@ -26,7 +26,7 @@ async function publish(db) {
   const snaps = [];
   for (let k = 40; k >= 0; k--) snaps.push(...await get('table=snapshots&day=' + new Date(NOW - k * 864e5).toISOString().slice(0, 10)));
   const view = buildView({ products: await get('table=products'), snaps, mentions: await get('table=mentions') }, TODAY);
-  for (const name of ['won', 'extra', 'core']) expect((await call(e, '/api/view?name=' + name, { method: 'POST', headers: auth, body: JSON.stringify(view[name]) })).status).toBe(200);
+  for (const name of ['won', 'extra', 'core', 'rivals']) expect((await call(e, '/api/view?name=' + name, { method: 'POST', headers: auth, body: JSON.stringify(view[name]) })).status).toBe(200);
 }
 
 test('pages from the view are the same as pages from the catalog, without reading it', async () => {
