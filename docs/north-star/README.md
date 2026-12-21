@@ -13,10 +13,10 @@ Ranker's hourly seed comes from, so it is the real alternative a visitor could o
 **Target:** Ranker's error is at most 1/1.5 of Trendshift's (`ratio` 1.5, `better` lower). Ranker reads GitHub directly, so it
 should be more accurate than a mirror of it. This is a target to reach, not one already met.
 
-**How it is measured:** `node bench/north-star.mjs --write` (or `gel north-star --measure`). It reads Trendshift's page,
+**How it is measured:** `node docs/bench/north-star.mjs --write` (or `gel north-star --measure`). It reads Trendshift's page,
 the four `/api/trending?period=` lists of Ranker (100 products each), and `api.github.com/repos/<owner>/<repo>` for each repo
 both sites show. No login, no dependencies. `GITHUB_TOKEN` is optional and only lifts GitHub's 60 calls an hour limit.
-The per-repo numbers are in `bench/north-star.json` under `rows`.
+The per-repo numbers are in `docs/bench/north-star.json` under `rows`.
 
 **Limits:**
 - Only repos both sites show are counted (`compared` in the result, 17 of 25 on the first run). The other 8 are not in any
