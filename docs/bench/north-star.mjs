@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // North star: how far the star counts Flisk Ranker shows are from GitHub's live count.
-//   node bench/north-star.mjs            prints {"value", "baseline", ...} as JSON (GITHUB_TOKEN is optional, only for the rate limit)
-//   node bench/north-star.mjs --write    also writes bench/north-star.json
+//   node docs/bench/north-star.mjs            prints {"value", "baseline", ...} as JSON (GITHUB_TOKEN is optional, only for the rate limit)
+//   node docs/bench/north-star.mjs --write    also writes docs/bench/north-star.json
 // Sample: the 25 repos on Trendshift's front page right now (public, the same list Ranker seeds from).
 // value    = mean absolute error, in percent of GitHub's live stars, of the stars ranker.flisk.si shows (all four /api/trending lists)
 // baseline = the same error for the stars Trendshift shows for the same repos, read at the same moment

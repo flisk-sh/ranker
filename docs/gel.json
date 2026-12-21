@@ -79,9 +79,9 @@
       "ratio": 1.5,
       "better": "lower"
     },
-    "result": "bench/north-star.json",
+    "result": "docs/bench/north-star.json",
     "evidence": "docs/north-star/README.md",
-    "measure": "node bench/north-star.mjs --write",
+    "measure": "node docs/bench/north-star.mjs --write",
     "max_age_days": 90
   },
   "brief": {
