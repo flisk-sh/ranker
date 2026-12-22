@@ -1,15 +1,19 @@
 # Privacy
 
-<!-- gel:privacy facts=832ab6dd -->
+<!-- gel:privacy facts=8c5fdc41 -->
 
-This page says what this app stores and who it talks to. GEL wrote it from what the code does, so it only lists what the code shows.
+This page says what this app stores and who it talks to. GEL wrote it from what the code does, so it only lists what the code shows. Where GEL could not read a fact, the page says so.
 
 ## What is stored
 
 The database holds these tables and fields:
 
 - `catalog`: at, data, day, dirty, part
-- `products`: history, mentioned
+- `days`: day, n
+- `facts`: at, json, slug
+- `mentions`: at, author, slug, source, text, url
+- `products`: created, history, homepage, language, license, mentioned, name, repo, slug, tagline, topics, verified
+- `snapshots`: day, forks, slug, stars
 - `views`: at, data, name, part
 
 ## Cookies
@@ -33,7 +37,7 @@ Sign-in goes through login.flisk.si (GitHub).
 
 ## What is public
 
-Not found in the code.
+GEL found nothing here in the code it can read.
 
 ## Contact
 
