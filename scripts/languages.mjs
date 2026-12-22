@@ -1,6 +1,8 @@
 // Find the top repos in unusual languages (Starlark, Lobster, Zig, Gleam ...) and submit them to Flisk Ranker.
 // Each run covers one slice of the list, chosen by the hour, so a day covers every language.
 // GITHUB_TOKEN=... bun scripts/languages.mjs     RANKER=http://localhost:8820 to test locally
+import { listed } from './listed.mjs';
+
 export const LANGUAGES = ['Starlark', 'Lobster', 'Zig', 'Nim', 'Crystal', 'Gleam', 'Odin', 'V', 'Janet', 'Racket', 'Haskell', 'OCaml', 'Elixir', 'Erlang', 'Clojure', 'Julia', 'Prolog', 'Forth', 'Idris', 'Lean', 'Agda', 'Raku', 'Pony', 'Mojo', 'Roc', 'Vala', 'D', 'Fortran', 'COBOL', 'Brainfuck', 'LOLCODE', 'Jsonnet', 'Nix', 'Dhall', 'CUE', 'HCL', 'Cairo', 'Move', 'Solidity', 'Hack', 'Wren', 'Red', 'Factor', 'Elm', 'PureScript', 'ReScript', 'Grain', 'Ballerina', 'Common Lisp', 'Scheme', 'Smalltalk', 'Ada', 'Assembly', 'WebAssembly', 'Verilog', 'VHDL', 'GLSL', 'Typst', 'Just', 'Dockerfile'];
 // Projects people call by name that are not a language on GitHub.
 export const EXTRA = ['aaif-goose/goose', 'aardappel/lobster'];
@@ -18,8 +20,10 @@ export async function run({ fetchFn = fetch, base = process.env.RANKER || 'https
     else log(`${lang}: search failed ${res?.status ?? 'network'}`);
     await sleep(2200);
   }
+  const known = await listed(fetchFn, base);
   let ok = 0, failed = 0;
   for (const repo of repos) {
+    if (known.has(repo.toLowerCase())) { ok++; continue; }
     const res = await fetchFn(`${base}/api/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: `https://github.com/${repo}` }) });
     if (res.ok) ok++;
     else { failed++; log(`${repo}: ${res.status}`); if (res.status === 429) break; }
