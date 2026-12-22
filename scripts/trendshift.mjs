@@ -2,6 +2,8 @@
 // bun scripts/trendshift.mjs            (submits to https://ranker.flisk.si)
 // RANKER=http://localhost:8820 bun scripts/trendshift.mjs
 
+import { listed } from './listed.mjs';
+
 // The pages to read, most urgent first (a daily-trending repo is submitted before a yearly one when the day's submit cap runs out).
 // A page that does not answer is skipped. '/' is the daily list and must always yield repos (see MIN_DAILY).
 export const PAGES = ['/', '/live-mentions', '/weekly', '/monthly', '/yearly', '/github-trending-repositories'];
@@ -36,8 +38,10 @@ export async function run({ fetchFn = fetch, base = process.env.RANKER || 'https
     for (const repo of found) if (!repos.has(repo.toLowerCase())) repos.set(repo.toLowerCase(), repo);
   }
   if (!repos.size) throw new Error('Trendshift returned no repos');
+  const known = await listed(fetchFn, base);
   let added = 0, failed = 0;
-  for (const repo of repos.values()) {
+  for (const [key, repo] of repos) {
+    if (known.has(key)) { added++; continue; }
     const res = await fetchFn(`${base}/api/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: `https://github.com/${repo}` }) });
     if (res.ok) added++;
     else { failed++; log(`${repo}: ${res.status} ${(await res.text()).slice(0, 120)}`); if (res.status === 429) break; }

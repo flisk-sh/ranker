@@ -386,7 +386,8 @@ export async function handle(req, env, deps = {}) {
     return json(r?.ok ? ((await r.json()).data || []) : { error: 'Hourly history did not answer.' }, r?.ok ? 200 : 502);
   }
   if (path === '/health') return json({ ok: true });
-  if (path === '/robots.txt') return new Response('User-agent: *\nAllow: /\nSitemap: https://ranker.flisk.si/sitemap.xml\n', { headers: { 'content-type': 'text/plain', 'cache-control': 'public, max-age=86400' } });
+  // /compare?p=a,b links every pair of products to more pairs, so a crawler never reaches the end. The page itself stays open.
+  if (path === '/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /compare?\nSitemap: https://ranker.flisk.si/sitemap.xml\n', { headers: { 'content-type': 'text/plain', 'cache-control': 'public, max-age=86400' } });
   if (path === '/sitemap.xml') {
     const urls = ['/', '/submit', '/badges', '/compare', '/live']
       .map((p) => `<url><loc>https://ranker.flisk.si${p}</loc></url>`)
