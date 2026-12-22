@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: '7 * * * *'
   workflow_dispatch:
+permissions:
+  contents: read
+
 jobs:
   snapshot:
     runs-on: ubuntu-latest
