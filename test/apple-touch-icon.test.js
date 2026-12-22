@@ -18,3 +18,10 @@ test('the touch icon is a cached 180x180 PNG', async () => {
   expect(view.getUint32(16)).toBe(180);
   expect(view.getUint32(20)).toBe(180);
 });
+
+test('/icon.svg serves the delivered icon file', async () => {
+  const { ICON_SVG } = await import('../src/icon.js');
+  const res = await worker.fetch(new Request('https://ranker.flisk.si/icon.svg'), {}, { waitUntil() {} });
+  expect(res.headers.get('content-type')).toContain('image/svg+xml');
+  expect(await res.text()).toBe(ICON_SVG);
+});

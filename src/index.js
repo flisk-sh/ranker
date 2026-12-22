@@ -11,10 +11,11 @@ import { fetchTrendshift } from './trendshift.js';
 import { refreshMentions, pulse, phrasesOf } from './mentions.js';
 import { withSecurityHeaders } from './security-headers.js';
 import { OG_PNG } from './og.js';
-import { appleTouchIcon } from './apple-touch-icon.js';
+import { ICON_SVG, TOUCH_PNG_BASE64 } from './icon.js';
 
 const mk = (s, status, who, lang = 'en') => new Response(s.replace('<!--USER-->', page.userBox(who, lang)), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, max-age=0' } });
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+const appleTouchIcon = Uint8Array.from(atob(TOUCH_PNG_BASE64), (c) => c.charCodeAt(0));
 const svg = (s) => new Response(s, { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=300' } });
 
 async function cachedResponse(request, body, contentType, cacheControl) {
@@ -397,7 +398,7 @@ export async function handle(req, env, deps = {}) {
       { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } },
     );
   }
-  if (path === '/icon.svg') return svg(page.ICON);
+  if (path === '/icon.svg') return svg(ICON_SVG);
   if (path === '/og.png') return new Response(OG_PNG, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' } });
   if (path === '/apple-touch-icon.png') return new Response(appleTouchIcon, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' } });
   if (path === '/favicon.ico') return new Response(null, { status: 308, headers: { location: '/icon.svg', 'cache-control': 'public, max-age=86400' } });
