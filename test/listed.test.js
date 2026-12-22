@@ -17,7 +17,7 @@ test('trendshift submits only the repos that are not listed yet', async () => {
   const html = Array.from({ length: MIN_DAILY }, (_, i) => `<a href="/repositories/${i}">Owner${i}/repo${i}</a>`).join('');
   const fetchFn = async (url, init) => {
     if (url === 'https://trendshift.io/') return new Response(html);
-    if (url.startsWith('https://trendshift.io')) return new Response('', { status: 404 });
+    if (new URL(url).hostname === 'trendshift.io') return new Response('', { status: 404 });
     if (url === 'http://x/api/repos') return list(Array.from({ length: MIN_DAILY - 1 }, (_, i) => `owner${i}/Repo${i}`));
     sent.push(JSON.parse(init.body).url);
     return new Response('{}');
@@ -30,7 +30,7 @@ test('trendshift submits only the repos that are not listed yet', async () => {
 test('languages submits only the repos that are not listed yet', async () => {
   const sent = [];
   const fetchFn = async (url, init) => {
-    if (url.includes('api.github.com')) return new Response(JSON.stringify({ items: [{ full_name: 'A/b' }, { full_name: 'new/one' }] }));
+    if (new URL(url).hostname === 'api.github.com') return new Response(JSON.stringify({ items: [{ full_name: 'A/b' }, { full_name: 'new/one' }] }));
     if (url === 'http://x/api/repos') return list(['a/B', 'aaif-goose/goose', 'aardappel/lobster']);
     sent.push(JSON.parse(init.body).url);
     return new Response('{}');
