@@ -85,7 +85,7 @@ export async function resolveLink(input, { fetch: f = fetch } = {}) {
   };
   const json = async (url) => { const r = await f(url, { headers: { 'user-agent': 'flisk-ranker' } }).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
   let m = /^https?:\/\/(?:www\.)?npmjs\.com\/package\/((?:@[\w.-]+\/)?[\w.-]+)/i.exec(u);
-  if (m) { const j = await json(`https://registry.npmjs.org/${m[1].replace('/', '%2F')}`); return find(j?.repository?.url || j?.repository) || find(j?.homepage); }
+  if (m) { const j = await json(`https://registry.npmjs.org/${encodeURIComponent(m[1])}`); return find(j?.repository?.url || j?.repository) || find(j?.homepage); }
   m = /^https?:\/\/(?:www\.)?pypi\.org\/project\/([\w.-]+)/i.exec(u);
   if (m) { const j = await json(`https://pypi.org/pypi/${m[1]}/json`); const i = j?.info || {}; return find(Object.values(i.project_urls || {}).join(' ')) || find(i.home_page); }
   if (/^https?:\/\/[\w.-]+\.[a-z]{2,}(?:[/?#]|$)/i.test(u) && !/\b(localhost|producthunt\.com)\b/i.test(u)) {
