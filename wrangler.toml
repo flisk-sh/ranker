@@ -8,6 +8,10 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 
 # Keeps error messages for three days (free plan: 200k log events a day).
+# Static files are answered by Cloudflare itself and do not count as Worker requests.
+[assets]
+directory = "./public"
+
 [observability]
 enabled = true
 
