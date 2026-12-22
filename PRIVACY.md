@@ -1,6 +1,6 @@
 # Privacy
 
-<!-- gel:privacy facts=8690c8f0 -->
+<!-- gel:privacy facts=832ab6dd -->
 
 This page says what this app stores and who it talks to. GEL wrote it from what the code does, so it only lists what the code shows.
 
@@ -14,7 +14,9 @@ The database holds these tables and fields:
 
 ## Cookies
 
-The app sets this cookie: `rk_user`.
+The app sets this cookie:
+
+- `rk_user`: kept for 30 days
 
 ## Other services
 
@@ -37,4 +39,4 @@ Not found in the code.
 
 Questions or a request to remove your data: open an issue at https://github.com/flisk-sh/ranker/issues.
 
-Last generated: 2026-12-20
+Last generated: 2026-12-22
