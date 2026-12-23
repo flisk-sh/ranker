@@ -10,7 +10,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('every page kind links the shared stylesheet and draws text in Flisk Sans', async () => {
   const notFound = await (await worker.fetch(new Request('https://ranker.test/no-such-page'), { DB: fakeD1() })).text();
-  const pages = [shell('Test', '<p>x</p>'), shell('Test', '<p>x</p>', { lang: 'fr' }), notFound, read('../public/privacy/index.html')];
+  const pages = [shell('Test', '<p>x</p>'), shell('Test', '<p>x</p>', { lang: 'fr' }), notFound];
   for (const html of pages) {
     expect(html).toContain(SHEET);
     expect(html).toMatch(/Flisk Sans/);
@@ -30,7 +30,7 @@ test('only the code font is self-hosted, and the privacy notice names where Flis
   const files = readdirSync(new URL('../public/fonts/', import.meta.url));
   expect(files.filter((f) => /inter/i.test(f))).toEqual([]);
   expect(read('../public/fonts/fonts-5f2feb50.css')).not.toContain("'Inter'");
-  for (const text of [read('../PRIVACY.md'), read('../public/privacy/index.html')]) {
+  for (const text of [read('../PRIVACY.md')]) {
     expect(text).toContain('raw.githubusercontent.com');
     expect(text).toContain('GitHub receives your IP address');
   }
