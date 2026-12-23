@@ -29,7 +29,7 @@ test('the policy lets the stylesheet and the font files in', async () => {
 test('only the code font is self-hosted, and the privacy notice names where Flisk Sans loads from', () => {
   const files = readdirSync(new URL('../public/fonts/', import.meta.url));
   expect(files.filter((f) => /inter/i.test(f))).toEqual([]);
-  expect(read('../public/fonts/geistmono.css')).not.toContain("'Inter'");
+  expect(read('../public/fonts/fonts-5f2feb50.css')).not.toContain("'Inter'");
   for (const text of [read('../PRIVACY.md'), read('../public/privacy/index.html')]) {
     expect(text).toContain('raw.githubusercontent.com');
     expect(text).toContain('GitHub receives your IP address');
