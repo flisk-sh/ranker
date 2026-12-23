@@ -506,7 +506,7 @@ export async function handle(req, env, deps = {}) {
     return cached;
   }
   return new Response(
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1"><title>Not found | Ranker</title><style>body{font:400 16px/1.55 "Flisk Sans",system-ui,sans-serif}h1{font-weight:450;letter-spacing:-.016em}</style></head><body><main><h1>Not found.</h1><p><a href="/">Back to Ranker</a></p></main></body></html>',
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="https://flisk.si/assets/fonts/flisk-sans.css?v=1"><title>Not found | Ranker</title><style>body{font:400 16px/1.55 "Flisk Sans",system-ui,sans-serif}h1{font-weight:450;letter-spacing:-.016em}</style><script src="https://flisk.si/assets/bar.js" defer></script><script src="https://flisk.si/assets/footer.js" defer></script></head><body><main><h1>Not found.</h1><p><a href="/">Back to Ranker</a></p></main></body></html>',
     { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, max-age=0' } },
   );
 }
