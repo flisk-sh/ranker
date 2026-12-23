@@ -30,6 +30,9 @@ The code calls or loads these hosts:
 - flisk.sh (a script: flisk.sh/a.js)
 - flisk.si (a script: flisk.si/assets/bar.js)
 - trendshift.io
+- raw.githubusercontent.com (the Flisk Sans font files)
+
+Fonts: the typeface, Flisk Sans, loads from GitHub (raw.githubusercontent.com, with its stylesheet from flisk.si), so GitHub receives your IP address. The code font, Geist Mono, is served from this site.
 
 ## Signing in
 
