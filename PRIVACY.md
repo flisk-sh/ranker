@@ -1,6 +1,6 @@
 # Privacy
 
-<!-- gel:privacy facts=8c5fdc41 -->
+<!-- gel:privacy facts=297e4217 -->
 
 This page says what this app stores and who it talks to. GEL wrote it from what the code does, so it only lists what the code shows. Where GEL could not read a fact, the page says so.
 
@@ -30,9 +30,8 @@ The code calls or loads these hosts:
 - flisk.sh (a script: flisk.sh/a.js)
 - flisk.si (a script: flisk.si/assets/bar.js)
 - trendshift.io
-- raw.githubusercontent.com (the Flisk Sans font files)
 
-Fonts: the typeface, Flisk Sans, loads from GitHub (raw.githubusercontent.com, with its stylesheet from flisk.si), so GitHub receives your IP address. The code font, Geist Mono, is served from this site.
+The typeface, Flisk Sans, loads from GitHub (raw.githubusercontent.com, with its stylesheet from flisk.si), so GitHub receives your IP address.
 
 ## Signing in
 
@@ -46,4 +45,4 @@ GEL found nothing here in the code it can read.
 
 Questions or a request to remove your data: open an issue at https://github.com/flisk-sh/ranker/issues.
 
-Last generated: 2026-12-22
+Last generated: 2026-12-23
