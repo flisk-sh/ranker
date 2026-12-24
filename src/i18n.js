@@ -1,9 +1,10 @@
-// Languages other than English. English is the default and lives inline in page.js; a French page is the same
+// Languages other than English. English is the default and lives inline in page.js; a page in another language is the same
 // template with each English string looked up here. A missing key falls back to the English text.
 // The languages this site serves, English first. The header picker lists exactly these, in this order.
 export const LANG_LIST = [
-  { code: 'en', native: 'English', home: '/' },
-  { code: 'fr', native: 'Français', home: '/fr/' },
+  { code: 'en', native: 'English', home: '/', og: 'en_US' },
+  { code: 'fr', native: 'Français', home: '/fr/', og: 'fr_FR' },
+  { code: 'zh', native: '简体中文', home: '/zh/', og: 'zh_CN' },
 ];
 export const LANGS = LANG_LIST.map((l) => l.code);
 export const BASE = 'https://ranker.flisk.si';
@@ -90,13 +91,150 @@ const FR = {
   'Stars gained, counted the same way for everyone. Paying never changes a rank.': 'Étoiles gagnées, comptées de la même façon pour tous. Payer ne change jamais un rang.',
   'Signed in as': 'Connecté en tant que',
   'signed in': 'connecté',
+  'Show the next {n}': 'Afficher les {n} suivants',
+  'Back to the first 50': 'Revenir aux 50 premiers',
+  'No products yet.': 'Aucun produit pour le moment.',
+  'Be the first': 'Soyez le premier',
+  'coming soon': 'bientôt',
+  'Stars: 1k+': 'Étoiles : 1k+',
+  'Stars: 10k+': 'Étoiles : 10k+',
+  'Stars: 50k+': 'Étoiles : 50k+',
+  'Verified': 'Vérifiés',
+  'Rising': 'En hausse',
+  'Awesome lists': 'Listes Awesome',
+  'Reset': 'Réinitialiser',
+  'Only products whose badge is in their README': 'Seulement les produits dont le badge est dans leur README',
+  'Only products gaining stars in this period': 'Seulement les produits qui gagnent des étoiles sur cette période',
+  'Repos that teach an agent a job: skills, agent-skills, claude-skills': 'Dépôts qui apprennent un métier à un agent : skills, agent-skills, claude-skills',
+  'Clear every filter': 'Effacer tous les filtres',
+  'GET YOUR BADGE': 'OBTENEZ VOTRE BADGE',
+  'No product listed yet? This is a sample. Submit one GitHub link and your own live rank shows up here, in your README.': 'Pas encore de produit listé ? Ceci est un exemple. Soumettez un lien GitHub et votre propre rang en direct s’affiche ici, dans votre README.',
+  'Sample Flisk Ranker badge': 'Exemple de badge Flisk Ranker',
+  'Get my badge, free': 'Obtenir mon badge, gratuitement',
+  'How it works': 'Comment ça marche',
+  'Sample badge': 'Exemple de badge',
 };
 
-export const tr = (lang, s) => (lang === 'fr' && FR[s]) || s;
-export const prefix = (lang) => (lang === 'fr' ? '/fr' : '');
+// Simplified Chinese.
+const ZH = {
+  'Ranker ranks products by what happened on GitHub and gives each one a live README badge.': 'Ranker 根据产品在 GitHub 上的真实动态进行排名，并为每个产品提供实时更新的 README 徽章。',
+  'Skip to content': '跳到正文',
+  'Trending': '热门',
+  'Products': '产品',
+  'Compare': '对比',
+  'Live mentions': '实时提及',
+  'Badges': '徽章',
+  'Submit': '提交',
+  'All Flisk products': '所有 Flisk 产品',
+  'Today': '今日',
+  'This week': '本周',
+  'This month': '本月',
+  'This year': '今年',
+  'STARS TODAY': '今日新增 Star',
+  'STARS THIS WEEK': '本周新增 Star',
+  'STARS THIS MONTH': '本月新增 Star',
+  'STARS THIS YEAR': '今年新增 Star',
+  'RANKER &middot; RANKED BY STARS GAINED': 'RANKER &middot; 按新增 Star 数排名',
+  'Where products rise.': '好产品，在这里崛起。',
+  'Every product on GitHub, ranked the same way for everyone. Submit yours, wear the live badge in your README.': 'GitHub 上的每个产品，都按同一套规则排名。提交你的产品，在 README 中展示实时徽章。',
+  'Search products': '搜索产品',
+  'Ask AI: coming soon': '问 AI：即将推出',
+  'Submit your product, free': '免费提交你的产品',
+  'How the badge works': '徽章如何运作',
+  'Products listed': '已收录产品',
+  'Stars in total': 'Star 总数',
+  'Verified by makers': '已由作者验证',
+  'LIVE TRENDING &middot; RISING RIGHT NOW': '实时热门 &middot; 正在上升',
+  'Language': '编程语言',
+  'Language: all': '编程语言：全部',
+  'Minimum stars': '最低 Star 数',
+  'Stars: any': 'Star：不限',
+  'Stars: 1k+': 'Star：1k+',
+  'Stars: 10k+': 'Star：10k+',
+  'Stars: 50k+': 'Star：50k+',
+  'Verified': '已验证',
+  'Rising': '上升中',
+  'Awesome lists': 'Awesome 列表',
+  'Reset': '重置',
+  'Only products whose badge is in their README': '仅显示 README 中已添加徽章的产品',
+  'Only products gaining stars in this period': '仅显示在此期间 Star 数有增长的产品',
+  'Repos that teach an agent a job: skills, agent-skills, claude-skills': '教智能体完成某项工作的仓库：skills、agent-skills、claude-skills',
+  'Awesome lists are link lists, not products': 'Awesome 列表是链接合集，不是产品',
+  'Clear every filter': '清除所有筛选条件',
+  'Clear filters': '清除筛选',
+  'All': '全部',
+  'Show the next {n}': '显示后 {n} 个',
+  'Back to the first 50': '返回前 50 个',
+  'No products yet.': '暂无产品。',
+  'Be the first': '来做第一个吧',
+  'GET YOUR BADGE': '获取你的徽章',
+  'No product listed yet? This is a sample. Submit one GitHub link and your own live rank shows up here, in your README.': '还没有收录你的产品？这是一个示例。提交一个 GitHub 链接，你的 README 中就会显示自己的实时排名。',
+  'Sample Flisk Ranker badge': 'Flisk Ranker 徽章示例',
+  'Get my badge, free': '免费获取我的徽章',
+  'How it works': '了解运作方式',
+  'LIVE MENTIONS': '实时提及',
+  'No mentions yet. We look every hour.': '暂无提及。我们每小时查找一次。',
+  'Open live mentions': '查看实时提及',
+  'FOR MAKERS': '致产品作者',
+  'Paste one link. We read GitHub every day and give you a live badge. Nobody can buy a rank.': '只需粘贴一个链接。我们每天读取 GitHub 数据，并为你提供实时徽章。排名无法用钱购买。',
+  'Claim your page': '认领你的页面',
+  'FEATURED &middot; SPONSOR SLOT': '精选 &middot; 赞助位',
+  'Marked and kept apart from the list. Paying never changes a rank.': '赞助内容有明确标注，并与榜单分开展示。付费绝不会改变排名。',
+  'Submit your product': '提交你的产品',
+  'SUBMIT YOUR PRODUCT &middot; FREE &middot; TWO MINUTES': '提交你的产品 &middot; 免费 &middot; 只需两分钟',
+  'Get listed, get ranked, wear the badge.': '收录产品，获得排名，展示徽章。',
+  'Paste one link. We read GitHub every day and give you a live badge to put in your README.': '只需粘贴一个链接。我们每天读取 GitHub 数据，并为你提供可放入 README 的实时徽章。',
+  'DONE': '已完成',
+  'NOW': '进行中',
+  'Sign in with GitHub': '使用 GitHub 登录',
+  'Paste one link': '粘贴一个链接',
+  'Add the badge': '添加徽章',
+  'Go live': '正式上线',
+  'STEP 2 &middot; PASTE ONE LINK. WE DO THE REST.': '第 2 步 &middot; 粘贴一个链接，其余交给我们。',
+  'coming soon': '即将推出',
+  'Import': '导入',
+  'https://github.com/you/your-product or an npm, PyPI or website link': 'https://github.com/you/your-product，或 npm、PyPI、网站链接',
+  'Works with a GitHub, npm, PyPI or website link that points to a GitHub repo. Name, line, licence, language and stars all come from the link.': '支持 GitHub 链接，以及指向 GitHub 仓库的 npm、PyPI 或网站链接。名称、简介、许可证、编程语言和 Star 数都会从链接中自动获取。',
+  'to see your products here later': '以便日后在这里查看你的产品',
+  'STEP 3 &middot; ADD THE BADGE TO PROVE IT IS YOURS': '第 3 步 &middot; 添加徽章，证明产品属于你',
+  'After you import, your page shows the line to paste in your README. When we find it there, your page turns': '导入后，你的页面会显示需要粘贴到 README 中的代码。我们在 README 中找到它后，你的页面就会变为',
+  'verified': '已验证',
+  '.': '。',
+  'Sample badge': '徽章示例',
+  'STEP 4 &middot; YOU ARE LIVE': '第 4 步 &middot; 你已上线',
+  'After the import you land on your page, listed and ranked. Press Check my README there once the badge is in, and it turns verified.': '导入后会进入你的产品页面，此时产品已被收录并参与排名。添加徽章后，点击页面上的“Check my README”，页面就会变为已验证。',
+  'WHAT YOU GET, FREE': '你将免费获得',
+  'A page with your live rank and star history': '一个展示实时排名和 Star 历史的页面',
+  'Stars and forks read every day': '每天更新的 Star 和 Fork 数据',
+  'Rank badges for your README, big and small': '适用于 README 的大小两款排名徽章',
+  'A spot in compare and alternatives': '在对比和替代品中获得展示',
+  'MAKER PLAN': '作者方案',
+  'Daily email when your rank moves, reply links on mentions, a pinned category spot.': '排名变动时的每日邮件、提及内容的回复链接，以及分类中的置顶位置。',
+  'Coming soon': '即将推出',
+  'HOW THE RANK WORKS': '排名规则',
+  'Stars gained, counted the same way for everyone. Paying never changes a rank.': '按新增 Star 数排名，对所有产品一视同仁。付费绝不会改变排名。',
+  'Signed in as': '已登录：',
+  'signed in': '已登录',
+};
+
+const STRINGS = { fr: FR, zh: ZH };
+export const tr = (lang, s) => STRINGS[lang]?.[s] || s;
+export const prefix = (lang) => (lang === 'en' ? '' : '/' + lang);
+// The Open Graph locale of each language.
+export const ogLocale = (lang) => LANG_LIST.find((l) => l.code === lang).og;
+// The address of a page in one language; `path` is the English path ('/' or '/submit').
+export const urlIn = (lang, path) => BASE + prefix(lang) + path;
+
+// Which language and English path a request is for. Only the translated pages (home and submit) answer under a prefix;
+// any other /fr/<x> or /zh/<x> is left alone, because it may be a GitHub owner with that name.
+const LOCALIZED = new RegExp(`^/(${LANGS.filter((l) => l !== 'en').join('|')})(/|/submit)?$`);
+export function route(pathname) {
+  const m = LOCALIZED.exec(pathname);
+  return m ? { lang: m[1], path: m[2] || '/' } : { lang: 'en', path: pathname };
+}
 
 // hreflang links for a page that exists in every language; `path` is the English path ('/' or '/submit').
 export function alternates(path) {
-  const en = BASE + path, fr = BASE + '/fr' + (path === '/' ? '/' : path);
-  return `<link rel="alternate" hreflang="en" href="${en}"><link rel="alternate" hreflang="fr" href="${fr}"><link rel="alternate" hreflang="x-default" href="${en}">`;
+  const link = (hreflang, href) => `<link rel="alternate" hreflang="${hreflang}" href="${href}">`;
+  return LANGS.map((l) => link(l, urlIn(l, path))).join('') + link('x-default', urlIn('en', path));
 }

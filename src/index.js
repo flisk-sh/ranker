@@ -10,6 +10,7 @@ import { authRoute, userOf } from './auth.js';
 import { fetchTrendshift } from './trendshift.js';
 import { refreshMentions, pulse, phrasesOf } from './mentions.js';
 import { withSecurityHeaders } from './security-headers.js';
+import { route } from './i18n.js';
 import { OG_PNG } from './og.js';
 import { ICON_SVG, TOUCH_PNG_BASE64 } from './icon.js';
 
@@ -248,10 +249,8 @@ async function seedPage(env, sp) {
 export async function handle(req, env, deps = {}) {
   deps = { fetch: deps.fetch || fetch, now: deps.now || Date.now };
   const u = new URL(req.url), origin = u.origin, today = dayOf(deps.now());
-  // French lives under /fr/: only the pages that are translated (home and submit) answer there, as the same handler with lang = 'fr'.
-  // Any other /fr/<x> is left alone, because it may be a GitHub owner called "fr".
-  const frm = /^\/fr(\/|\/submit)?$/.exec(u.pathname), lang = frm ? 'fr' : 'en';
-  const path = frm ? (frm[1] === '/submit' ? '/submit' : '/') : u.pathname;
+  // Translated pages live under a language prefix (/fr/, /zh/) and are served by the same handler.
+  const { lang, path } = route(u.pathname);
   const asked = (u.searchParams.has('period') ? u.searchParams.get('period') : u.searchParams.get('type'))?.toLowerCase() ?? null;
   const known = asked !== null && Object.hasOwn(PERIODS, asked);
   const period = known ? asked : 'daily';
