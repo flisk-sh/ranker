@@ -34,6 +34,15 @@ test('submit imports the repo, lists it and serves its badge', async () => {
   expect(await (await t.call('/badge/acme-run.svg?size=small')).text()).toContain('height="20"');
 });
 
+test('a link to the old name of a listed repository opens that product', async () => {
+  const t = setup({ 'acme/run': { stars: 10, full_name: 'acme/sprint' }, 'acme/sprint': { stars: 10 } });
+  await t.post('/api/submit', { url: 'https://github.com/acme/sprint' });
+  const r = await t.post('/api/submit', { url: 'https://github.com/acme/run' });
+  expect(r.status).toBe(200);
+  expect(await r.json()).toMatchObject({ slug: 'acme-sprint', product: { repo: 'acme/sprint' } });
+  expect(t.env.DB.raw.query('SELECT slug FROM snapshots').all()).toEqual([{ slug: 'acme-sprint' }]); // nothing under the old name
+});
+
 test('the momentum chart carries every day and its range buttons', async () => {
   const t = setup({ 'acme/run': { stars: 120 } });
   await t.post('/api/submit', { url: 'https://github.com/acme/run' });

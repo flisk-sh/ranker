@@ -193,6 +193,9 @@ async function submitProduct(req, env, deps) {
   const fallback = !host && r.error && !parseRepo(body.url) ? siteOf(body.url) : '';
   if (fallback) { repo = `site/${fallback}`; slug = slugOf(repo); r = await fetchSite(fallback, { fetch: deps.fetch }); }
   if (r.error) return json({ error: r.error }, 422);
+  // GitHub answers for a renamed repository with its new name. When that one is listed already, it is the same product.
+  const same = await env.DB.prepare('SELECT slug FROM products WHERE repo = ?').bind(r.repo).first();
+  if (same) return json(await summary(env, same.slug));
   await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO products (slug, repo, name, tagline, homepage, license, language, topics, verified, created, history) VALUES (?,?,?,?,?,?,?,?,0,?,?)').bind(slug, r.repo, r.name, r.tagline, r.homepage, r.license, r.language, r.topics, deps.now(), isSite(r.repo) ? 1 : 0),
     env.DB.prepare('INSERT OR REPLACE INTO snapshots (slug, day, stars, forks) VALUES (?,?,?,?)').bind(slug, today, r.stars, r.forks),
