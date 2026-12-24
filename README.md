@@ -12,7 +12,7 @@ Products ranked by stars gained on GitHub, each with a live README badge.
 
 ## Languages
 
-English is the default. French lives under `/fr/` (`/fr/` and `/fr/submit`); every language of a page links to the others with `hreflang` (and `x-default` points to English). Strings live in `src/i18n.js`; a missing key falls back to English. Other pages, the product rows and the live search messages are English for now. Any other `/fr/<x>` path is still a GitHub `owner/repo` path.
+English is the default. French lives under `/fr/` and Simplified Chinese under `/zh/` (the home page and `/submit` in each); every language of a page links to the others with `hreflang` (and `x-default` points to English). Strings live in `src/i18n.js`; a missing key falls back to English. Other pages, the product rows and the live search messages are English for now. To add a language, add it to `LANG_LIST` and its strings to `STRINGS`; the routes, picker and `hreflang` links follow. Any other `/fr/<x>` or `/zh/<x>` path is still a GitHub `owner/repo` path.
 
 ## Badge
 

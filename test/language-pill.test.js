@@ -21,10 +21,10 @@ const labels = (html) => [...picker(html).matchAll(/<a [^>]*>\s*<span>([^<]*)<\/
 
 test('the header lists exactly the languages this site serves, English first, in their own names', async () => {
   const h = await page('/');
-  expect(LANG_LIST.map((l) => l.code)).toEqual(['en', 'fr']);
-  expect(rows(h).map((r) => r.lang)).toEqual(['en', 'fr']);
-  expect(labels(h)).toEqual(['English', 'Français']);
-  expect(rows(h).map((r) => r.hreflang)).toEqual(['en', 'fr']);
+  expect(LANG_LIST.map((l) => l.code)).toEqual(['en', 'fr', 'zh']);
+  expect(rows(h).map((r) => r.lang)).toEqual(['en', 'fr', 'zh']);
+  expect(labels(h)).toEqual(['English', 'Français', '简体中文']);
+  expect(rows(h).map((r) => r.hreflang)).toEqual(['en', 'fr', 'zh']);
 });
 
 test('the picker is a real details/summary in the header, labelled Language, with one picker only', async () => {
