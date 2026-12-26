@@ -49,8 +49,8 @@ export function kindOf(p) {
     const n = words.reduce((sum, w) => sum + (topics.includes(w) ? 3 : 0) + (name.includes(w) ? 3 : 0) + (line.includes(w) ? 2 : 0), 0);
     return { id, n: WEAK.has(id) ? n / 4 : n };
   });
-  const best = points.reduce((a, b) => (b.n > a.n ? b : a));
-  return best.n > 0 ? best.id : null;
+  const best = points.reduce((a, b) => (b.n > a.n ? b : a), { id: null, n: 0 });
+  return best.id;
 }
 
 /** "agents/mcp" -> "AI agents: MCP servers" */
