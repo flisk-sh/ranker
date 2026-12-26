@@ -1,4 +1,3 @@
-import { kindOf } from '../src/kinds.js';
 import { test, expect } from 'bun:test';
 import { kindOf } from '../src/kinds.js';
 import { handle, snapshot } from '../src/index.js';
