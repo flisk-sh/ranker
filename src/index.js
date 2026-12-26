@@ -1,5 +1,6 @@
 // Flisk Ranker Worker: routes plus the hourly snapshot job.
 import { parseRepo, repoFromPath, resolveLink, slugOf, fetchRepo, hasBadge, fetchFacts, isSite, siteOf, fetchSite, hasSiteBadge } from './github.js';
+import { kindOf } from './kinds.js';
 import { trending, earned, withoutAwesome, isSkill, PERIODS, dayOf } from './score.js';
 import { rowsOf, sparkSnaps } from './view.js';
 import { competitors } from './rivals.js';
@@ -260,8 +261,8 @@ export async function handle(req, env, deps = {}) {
   const who = await userOf(req, env);
   const html = (s, status = 200) => mk(s, status, who, lang);
   if (path === '/api/repos') {
-    const results = (await load(env, today, deps.now())).products.map(({ slug, repo }) => ({ slug, repo }));
-    // Public list of the repos Ranker tracks; Cilytics reads it from the browser to suggest what to scan.
+    const results = (await load(env, today, deps.now())).products.map((p) => { const kind = kindOf(p); return { slug: p.slug, repo: p.repo, ...(kind && { kind }) }; });
+    // Public list of the repos Ranker tracks; Cilytics reads it from the browser to suggest what to scan, and Trends reads `kind` (docs/adr/0001).
     const r = json(results);
     r.headers.set('access-control-allow-origin', '*');
     r.headers.set('cache-control', 'public, max-age=300');

@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test';
+import { kindOf } from '../src/kinds.js';
 import { handle, snapshot } from '../src/index.js';
 import { parseRepo, slugOf } from '../src/github.js';
 import { fakeD1 } from './fake-d1.js';
@@ -188,6 +189,7 @@ test('ingest needs the key and saves today\'s snapshot', async () => {
   expect((await ok.json()).saved).toBe(1);
   const list = await (await t.call('/api/repos')).json();
   expect(list[0].repo).toBe('acme/run');
+  expect(kindOf({ repo: list[0].repo, slug: list[0].slug }) ?? undefined).toBe(list[0].kind);
   // Cilytics fetches this list from another origin.
   expect((await t.call('/api/repos')).headers.get('access-control-allow-origin')).toBe('*');
 });
